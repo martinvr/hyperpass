@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1610";
+const APP_VERSION = "v2026.12.15-1620";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -644,7 +644,7 @@ $("cast").onclick = async () => {
   if (!session || !session.fid) return;
   const text = $("castText").value.trim();
   if (!text) return log("cast text is empty");
-  if (!(pendingCast && window.opener) && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
+  if (!(pendingCast && (window.opener || SDK_IFRAME)) && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
   try {
     const c = await H.buildCast({ signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid), text,
