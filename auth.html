@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1520";
+const APP_VERSION = "v2026.12.15-1540";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -172,11 +172,34 @@ function sdkReply(result, error) {
   sdkReq = null;
   setTimeout(() => window.close(), 300);
 }
+
+function sdkGrantKey(app, scope) {
+  let origin = "unknown";
+  try { origin = new URL(document.referrer).origin; } catch (e) {}
+  return origin + "|" + app + "|" + scope;
+}
+function sdkGranted(app, scope) {
+  try {
+    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+    return grants[sdkGrantKey(app, scope)] > Date.now();
+  } catch (e) { return false; }
+}
+async function sdkApprove(app, scope, message) {
+  if (sdkGranted(app, scope)) return true;
+  if (!(await askConfirm(message + "\n\nApproving lets " + app +
+      " do this without asking again for 30 days."))) return false;
+  try {
+    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+    grants[sdkGrantKey(app, scope)] = Date.now() + 30 * 24 * 3600 * 1000;
+    localStorage.setItem("hp-grants", JSON.stringify(grants));
+  } catch (e) {}
+  return true;
+}
 async function handleSdkReq() {
   if (!sdkReq || !session || !session.fid) return;
   const app = String(sdkReq.app || "an app").slice(0, 64);
   if (sdkReq.type === "identity.read") {
-    if (!(await askConfirm(app + " wants to sign you in as FID " + session.fid + ".\n\nIt will see your FID, display name, and verified X handle. It cannot cast or sign anything.")))
+    if (!(await sdkApprove(app, "identity.read", app + " wants to sign you in as FID " + session.fid + ".\n\nIt will see your FID, display name, and verified X handle. It cannot cast or sign anything.")))
       return sdkReply(null, "user rejected");
     let profile = {};
     try { profile = (await relay("/api/profile?fid=" + session.fid)).profile || {}; } catch (e) {}
@@ -196,14 +219,28 @@ async function handleSdkReq() {
     };
     $("castText").value = text;
     showPanel("stepCast");
-    log(app + " requests a cast. Confirm to post.");
+    if (sdkGranted(app, "cast.publish")) {
+      log(app + " has cast permission. Posting.");
+      $("cast").click();
+    } else {
+      log(app + " requests a cast. Confirm to post, future casts from this app will not ask.");
+      const grantOnPost = () => {
+        try {
+          const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+          grants[sdkGrantKey(app, "cast.publish")] = Date.now() + 30 * 24 * 3600 * 1000;
+          localStorage.setItem("hp-grants", JSON.stringify(grants));
+        } catch (e) {}
+        $("cast").removeEventListener("click", grantOnPost);
+      };
+      $("cast").addEventListener("click", grantOnPost);
+    }
     return; // cast handler replies via hs-cast-done path below
   }
   if (sdkReq.type === "score.sign") {
     const game = String(sdkReq.game || "game").slice(0, 64);
     const score = Number(sdkReq.score);
     if (!Number.isFinite(score)) return sdkReply(null, "bad score");
-    if (!(await askConfirm(app + " wants you to sign a score.\n\nGame: " + game + "\nScore: " + score + "\nFID: " + session.fid)))
+    if (!(await sdkApprove(app, "score.sign", app + " wants you to sign a score.\n\nGame: " + game + "\nScore: " + score + "\nFID: " + session.fid)))
       return sdkReply(null, "user rejected");
     const statement = "hyperpass-score-v1 fid=" + session.fid + " game=" + game + " score=" + score;
     const sig = A.hex(await A.signerSign(session.signerSeed, A.enc.encode(statement)));
@@ -226,7 +263,7 @@ async function handleSdkReq() {
       [10,"banner",sdkReq.banner]]
       .filter(f => typeof f[2] === "string" && f[2].length);
     if (!fields.length) return sdkReply(null, "no profile fields");
-    if (!(await askConfirm(app + " wants to update your profile as FID " + session.fid + ".\n\n" +
+    if (!(await sdkApprove(app, "profile.update", app + " wants to update your profile as FID " + session.fid + ".\n\n" +
         fields.map(f => f[1] + ": " + f[2]).join("\n"))))
       return sdkReply(null, "user rejected");
     for (const [type,,value] of fields) {
@@ -242,7 +279,7 @@ async function handleSdkReq() {
       sdkReq.type === "reaction.remove") {
     const verb = sdkReq.type === "reaction.like" ? "like"
       : sdkReq.type === "cast.recast" ? "recast" : "remove your reaction from";
-    if (!(await askConfirm(app + " wants you to " + verb + " a cast as FID " + session.fid + ".")))
+    if (!(await sdkApprove(app, sdkReq.type, app + " wants you to " + verb + " a cast as FID " + session.fid + ".")))
       return sdkReply(null, "user rejected");
     return sdkReply(await submitSdk(await H.buildReaction({
       signerSeed: session.signerSeed, signerPub: session.signerPub,
@@ -253,7 +290,7 @@ async function handleSdkReq() {
   }
   if (sdkReq.type === "link.follow" || sdkReq.type === "link.unfollow") {
     const verb = sdkReq.type === "link.follow" ? "follow" : "unfollow";
-    if (!(await askConfirm(app + " wants you to " + verb + " FID " + sdkReq.targetFid +
+    if (!(await sdkApprove(app, sdkReq.type, app + " wants you to " + verb + " FID " + sdkReq.targetFid +
         " as FID " + session.fid + ".")))
       return sdkReply(null, "user rejected");
     return sdkReply(await submitSdk(await H.buildLink({
@@ -262,7 +299,7 @@ async function handleSdkReq() {
       remove: sdkReq.type === "link.unfollow" })));
   }
   if (sdkReq.type === "cast.remove") {
-    if (!(await askConfirm(app + " wants you to delete a cast as FID " + session.fid + ".")))
+    if (!(await sdkApprove(app, "cast.remove", app + " wants you to delete a cast as FID " + session.fid + ".")))
       return sdkReply(null, "user rejected");
     return sdkReply(await submitSdk(await H.buildCastRemove({
       signerSeed: session.signerSeed, signerPub: session.signerPub,
