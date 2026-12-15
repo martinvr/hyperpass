@@ -66,7 +66,8 @@
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} },
     async connect(opts) {
       const identity = await request({ type: "identity.read",
-        app: (opts && opts.app) || location.hostname });
+        app: (opts && opts.app) || location.hostname,
+        scopes: (opts && opts.scopes) || [] });
       try { localStorage.setItem(SESSION_KEY,
         JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
       return identity;

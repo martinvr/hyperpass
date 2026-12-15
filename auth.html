@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1600";
+const APP_VERSION = "v2026.12.15-1610";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -206,8 +206,17 @@ async function handleSdkReq() {
   }
   const app = String(sdkReq.app || "an app").slice(0, 64);
   if (sdkReq.type === "identity.read") {
-    if (!(await sdkApprove(app, "identity.read", app + " wants to sign you in as FID " + session.fid + ".\n\nIt will see your FID, display name, and verified X handle. It cannot cast or sign anything.")))
+    const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
+    if (!(await sdkApprove(app, "identity.read", app + " wants to sign you in as FID " + session.fid + "." +
+        (scopes.length ? "\n\nIt also asks permission to: " + scopes.join(", ") + "." : "") +
+        "\n\nIt will see your FID, display name, and verified X handle.")))
       return sdkReply(null, "user rejected");
+    try {
+      const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+      for (const scope of scopes)
+        grants[sdkGrantKey(app, scope)] = Date.now() + 30 * 24 * 3600 * 1000;
+      localStorage.setItem("hp-grants", JSON.stringify(grants));
+    } catch (e) {}
     let profile = {};
     try { profile = (await relay("/api/profile?fid=" + session.fid)).profile || {}; } catch (e) {}
     return sdkReply({ fid: session.fid, custody: session.custody,

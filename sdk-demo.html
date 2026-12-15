@@ -80,7 +80,8 @@ function showInFeed(cast, label) {
 }
 $("connect").onclick = () => run(async () => {
   if (Hyperpass.session()) { Hyperpass.disconnect(); renderSession(); return "disconnected"; }
-  const id = await Hyperpass.connect({ app: "sdk-demo" });
+  const id = await Hyperpass.connect({ app: "sdk-demo", scopes: ["cast.publish", "cast.recast",
+    "reaction.like", "reaction.remove", "link.follow", "link.unfollow", "profile.update"] });
   renderSession(); return id;
 });
 $("saveProfile").onclick = () => run(async () => {
