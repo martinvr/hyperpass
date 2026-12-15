@@ -19,16 +19,40 @@
     pending.delete(d.id);
     if (d.error) reject(new Error(d.error)); else resolve(d.result);
   });
-  function request(req) {
+  function payloadFor(req, id) {
+    return btoa(JSON.stringify({ ...req, id }))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function popupRequest(req) {
     return new Promise((resolve, reject) => {
       const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
       pending.set(id, { resolve, reject });
-      const payload = btoa(JSON.stringify({ ...req, id }))
-        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-      const popup = window.open(origin + "/auth.html#sdk=" + payload,
+      const popup = window.open(origin + "/auth.html#sdk=" + payloadFor(req, id),
         "hyperpass", "width=480,height=760");
       if (!popup) { pending.delete(id); reject(new Error("popup blocked")); }
     });
+  }
+  function iframeRequest(req) {
+    return new Promise((resolve, reject) => {
+      const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
+      const frame = document.createElement("iframe");
+      frame.style.display = "none";
+      const timer = setTimeout(() => { cleanup(); reject(new Error("consent-required")); }, 6000);
+      function cleanup() { clearTimeout(timer); pending.delete(id); frame.remove(); }
+      pending.set(id, {
+        resolve: v => { cleanup(); resolve(v); },
+        reject: e => { cleanup(); reject(e); },
+      });
+      frame.src = origin + "/auth.html#sdk=" + payloadFor(req, id);
+      document.body.appendChild(frame);
+    });
+  }
+  async function request(req) {
+    try { return await iframeRequest(req); }
+    catch (e) {
+      if (e.message === "consent-required") return popupRequest(req);
+      throw e;
+    }
   }
   const SESSION_KEY = "hyperpass-session";
   window.Hyperpass = {

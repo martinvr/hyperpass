@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1540";
+const APP_VERSION = "v2026.12.15-1600";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -166,11 +166,13 @@ function readSdkReq() {
     history.replaceState(null, "", location.pathname);
   } catch (e) { sdkReq = null; }
 }
+const SDK_IFRAME = window.parent !== window;
 function sdkReply(result, error) {
-  if (window.opener) window.opener.postMessage(
+  const target = SDK_IFRAME ? window.parent : window.opener;
+  if (target) target.postMessage(
     { type: "hyperpass-result", id: sdkReq.id, result, error }, "*");
   sdkReq = null;
-  setTimeout(() => window.close(), 300);
+  if (!SDK_IFRAME) setTimeout(() => window.close(), 300);
 }
 
 function sdkGrantKey(app, scope) {
@@ -186,6 +188,7 @@ function sdkGranted(app, scope) {
 }
 async function sdkApprove(app, scope, message) {
   if (sdkGranted(app, scope)) return true;
+  if (SDK_IFRAME) { sdkReply(null, "consent-required"); throw new Error("consent-required"); }
   if (!(await askConfirm(message + "\n\nApproving lets " + app +
       " do this without asking again for 30 days."))) return false;
   try {
@@ -196,7 +199,11 @@ async function sdkApprove(app, scope, message) {
   return true;
 }
 async function handleSdkReq() {
-  if (!sdkReq || !session || !session.fid) return;
+  if (!sdkReq) return;
+  if (!session || !session.fid) {
+    if (SDK_IFRAME) sdkReply(null, "consent-required");
+    return;
+  }
   const app = String(sdkReq.app || "an app").slice(0, 64);
   if (sdkReq.type === "identity.read") {
     if (!(await sdkApprove(app, "identity.read", app + " wants to sign you in as FID " + session.fid + ".\n\nIt will see your FID, display name, and verified X handle. It cannot cast or sign anything.")))
@@ -219,6 +226,9 @@ async function handleSdkReq() {
     };
     $("castText").value = text;
     showPanel("stepCast");
+    if (SDK_IFRAME && !sdkGranted(app, "cast.publish")) {
+      return sdkReply(null, "consent-required");
+    }
     if (sdkGranted(app, "cast.publish")) {
       log(app + " has cast permission. Posting.");
       $("cast").click();
@@ -967,6 +977,7 @@ try {
     log("session restored, no passkey needed");
   } else if (saved) localStorage.removeItem("hs-session");
 } catch (e) {}
+if (!session) handleSdkReq();
 
 showStep();
 log(load() ? "bundle found. Unlock to continue." : "no bundle yet. Create a passkey to start.");
