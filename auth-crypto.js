@@ -83,6 +83,10 @@
     while (k > 0n) { if (k & 1n) R = padd(R, A); A = padd(A, A); k >>= 1n; } return R; }
   const toBytes32 = x => unhex(x.toString(16).padStart(64, "0"));
   const fromBytes = b => BigInt("0x" + hex(b));
+  function custodyPubkey(priv) {
+    const [x, y] = pmul(fromBytes(priv), G);
+    return concat(new Uint8Array([(y & 1n) ? 3 : 2]), toBytes32(x));
+  }
   function custodyAddress(priv) {
     const [x, y] = pmul(fromBytes(priv), G);
     return "0x" + hex(keccak256(concat(toBytes32(x), toBytes32(y))).slice(12));
@@ -175,6 +179,6 @@
   }
 
   return { enc, dec, hex, unhex, concat, rand, b64, unb64, keccak256,
-           custodyAddress, custodySign, signerKeys, signerSign,
+           custodyAddress, custodyPubkey, custodySign, signerKeys, signerSign,
            aesKeyFromSecret, aesKeyFromRecovery, seal, open, recoveryCode };
 });

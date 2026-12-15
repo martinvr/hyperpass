@@ -33,7 +33,7 @@ Live: https://auth.castrater.xyz/index.html
    proof post URL. No server is trusted.
 5. **Recover / move** — recovery code + encrypted bundle, QR bundle
    transfer to another device, create a passkey on the new device,
-   24-word seed phrase export (phrase encodes custody entropy directly)
+   24-word seed phrase export (standard BIP39/BIP32 m/44'/60'/0'/0/0, imports to the custody address in MetaMask; pre-standard accounts are labeled legacy in the UI)
    and custody private key export for other Hypersnap clients.
 
 ## Architecture

@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1330";
+const APP_VERSION = "v2026.12.15-1350";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -252,16 +252,50 @@ async function prfOutput(credentialId) {
   return { credentialId: A.b64(new Uint8Array(cred.rawId)),
            prf: out ? new Uint8Array(out) : null };
 }
-async function bundleFromKeys(custodyPriv, signerSeed) {
+async function bundleFromKeys(custodyPriv, signerSeed, entropy) {
   const custody = A.custodyAddress(custodyPriv);
   const { pub } = await A.signerKeys(signerSeed);
-  return { custody, signerPub: pub,
-           plain: A.enc.encode(JSON.stringify(
-             { custodyPriv: A.hex(custodyPriv), signerSeed: A.hex(signerSeed) })) };
+  const j = { custodyPriv: A.hex(custodyPriv), signerSeed: A.hex(signerSeed) };
+  if (entropy) j.entropy = A.hex(entropy);
+  return { custody, signerPub: pub, plain: A.enc.encode(JSON.stringify(j)) };
+}
+async function hmacSha512(key, data) {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, data));
+}
+const SECP_N = BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
+async function custodyFromEntropy(entropy) {
+  // Standard BIP39 + BIP32 m/44'/60'/0'/0/0, same as MetaMask, so the
+  // seed phrase imports to this custody address in standard wallets.
+  const phrase = await mnemonicFromEntropy(entropy);
+  const seedKey = await crypto.subtle.importKey("raw", A.enc.encode(phrase),
+    "PBKDF2", false, ["deriveBits"]);
+  const seed = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: A.enc.encode("mnemonic"), iterations: 2048, hash: "SHA-512" },
+    seedKey, 512));
+  let I = await hmacSha512(A.enc.encode("Bitcoin seed"), seed);
+  let priv = I.slice(0, 32), chain = I.slice(32);
+  const path = [44, 60, 0, 0, 0];
+  for (let depth = 0; depth < path.length; depth++) {
+    const idx = path[depth];
+    const hardened = depth < 3;
+    const data = new Uint8Array(37);
+    if (hardened) { data.set(priv, 1); }
+    else {
+      data.set(A.custodyPubkey(priv), 0);
+    }
+    new DataView(data.buffer).setUint32(33, hardened ? idx + 0x80000000 : idx);
+    I = await hmacSha512(chain, data);
+    const child = (BigInt("0x" + A.hex(I.slice(0, 32))) + BigInt("0x" + A.hex(priv))) % SECP_N;
+    priv = A.unhex(child.toString(16).padStart(64, "0"));
+    chain = I.slice(32);
+  }
+  return priv;
 }
 async function sessionFromBundle(plain, meta) {
   const j = JSON.parse(A.dec.decode(plain));
   return { custodyPriv: A.unhex(j.custodyPriv), signerSeed: A.unhex(j.signerSeed),
+           entropy: j.entropy ? A.unhex(j.entropy) : null,
            custody: meta.custody, signerPub: A.unhex(meta.signerPub), fid: meta.fid || null };
 }
 
@@ -281,10 +315,11 @@ $("create").onclick = async () => {
     const credentialId = A.b64(new Uint8Array(cred.rawId));
     log("passkey created, asking for PRF output...");
     const { prf } = await prfOutput(credentialId);
-    const custodyPriv = A.rand(32);
+    const entropy = A.rand(32);
+    const custodyPriv = await custodyFromEntropy(entropy);
     const signerSeed = new Uint8Array(await crypto.subtle.digest("SHA-256",
       A.concat(A.enc.encode("hypersnap-signer-v1:"), custodyPriv)));
-    const { custody, signerPub, plain } = await bundleFromKeys(custodyPriv, signerSeed);
+    const { custody, signerPub, plain } = await bundleFromKeys(custodyPriv, signerSeed, entropy);
     const salt = A.rand(16), code = A.recoveryCode();
     const rec = { v: 1, credentialId, salt: A.b64(salt), custody,
                   signerPub: A.hex(signerPub), fid: null,
@@ -302,7 +337,7 @@ $("create").onclick = async () => {
     save(rec);
     $("codeOut").textContent = code;
     $("recovery").style.display = "block";
-    setSession({ custodyPriv, signerSeed, custody, signerPub }, "create");
+    setSession({ custodyPriv, signerSeed, custody, signerPub, entropy }, "create");
     await uploadBundle(rec);
   } catch (e) { log("create failed: " + e.message); }
 };
@@ -515,7 +550,7 @@ $("reseal").onclick = async () => {
     const { prf } = await prfOutput(credentialId);
     if (!prf) return log("no PRF output; bundle unchanged, recovery code still works");
     const rec = load();
-    const { plain } = await bundleFromKeys(session.custodyPriv, session.signerSeed);
+    const { plain } = await bundleFromKeys(session.custodyPriv, session.signerSeed, session.entropy);
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     rec.credentialId = credentialId;
     rec.prfSealed = await A.seal(key, plain, "custody:" + rec.custody);
@@ -652,7 +687,8 @@ $("newRecovery").onclick = async () => {
   const code = A.recoveryCode();
   const rec = load();
   const plain = A.enc.encode(JSON.stringify(
-    { custodyPriv: A.hex(session.custodyPriv), signerSeed: A.hex(session.signerSeed) }));
+    { custodyPriv: A.hex(session.custodyPriv), signerSeed: A.hex(session.signerSeed),
+      ...(session.entropy ? { entropy: A.hex(session.entropy) } : {}) }));
   const rkey = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
   rec.recoverySealed = await A.seal(rkey, plain, "custody:" + session.custody);
   save(rec); uploadBundle(rec);
@@ -667,7 +703,7 @@ $("exportKeys").onclick = async () => {
   if (!session) return;
   if (!(await requireCustody())) return;
   if (!(await askConfirm("Show your private keys?\n\nAnyone with the custody key controls your FID forever. Never paste it into a website you do not trust, never share it. Only do this to import into another Hypersnap client you control."))) return;
-  const phrase = await mnemonicFromEntropy(session.custodyPriv);
+  const phrase = await mnemonicFromEntropy(session.entropy || session.custodyPriv);
   $("keysOut").value =
     "Seed phrase (24 words):\n" + phrase + "\n\n" +
     "FID: " + (session.fid || "not registered") + "\n" +
@@ -677,10 +713,12 @@ $("exportKeys").onclick = async () => {
   showPanel("stepKeys");
   $("keysOut").style.display = "block";
   $("keysOut").scrollIntoView({ behavior: "smooth", block: "center" });
-  $("keysNote").textContent = "Write the seed phrase down offline. It encodes your " +
-    "custody key directly, so a client importing it as raw entropy recovers this FID. " +
-    "Standard wallet derivation gives a different account, use the private key there. " +
-    "Keep both secret.";
+  $("keysNote").textContent = session.entropy
+    ? "Write the seed phrase down offline. It is a standard BIP39 phrase: " +
+      "importing it in MetaMask or another Farcaster client recovers this custody account. Keep it secret."
+    : "Write the seed phrase down offline. This account predates standard derivation: " +
+      "the phrase encodes the custody key directly, so MetaMask will show a different address. " +
+      "Use the private key in standard wallets. Keep both secret.";
 };
 
 async function mnemonicFromEntropy(entropy) {
