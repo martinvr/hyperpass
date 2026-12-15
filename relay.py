@@ -90,6 +90,16 @@ def ed25519_verify(pub, msg, sig):
         return False
 
 class Handler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; "
+            "worker-src blob:; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'; frame-ancestors *; "
+            "base-uri 'none'; form-action 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=HERE, **kw)
 
@@ -162,7 +172,7 @@ class Handler(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path.startswith("/api/bundle/"):
             cid = u.path[len("/api/bundle/"):]
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 262144))
             try:
                 req = json.loads(body)
                 rec_json = req["recJson"]; sig = bytes.fromhex(req["sig"])
@@ -199,7 +209,7 @@ class Handler(SimpleHTTPRequestHandler):
             # "hypersnap-x-link-v1 fid=<fid> handle=<handle-lowercase>".
             # Nothing is stored here; anyone can re-verify from the post
             # URL plus the signer keys on Hypersnap.
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 262144))
             try:
                 req = json.loads(body)
                 fid = int(req["fid"]); url = str(req["url"])
@@ -229,7 +239,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, {"verified": True, "fid": str(fid),
                                         "handle": handle, "postUrl": url})
         if u.path == "/api/submit":
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 262144))
             try:
                 raw = bytes.fromhex(json.loads(body)["message"])
                 msg = mp.Message(); msg.ParseFromString(raw)
