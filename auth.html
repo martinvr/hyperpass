@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1210";
+const APP_VERSION = "v2026.12.15-1320";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -307,7 +307,7 @@ $("create").onclick = async () => {
   } catch (e) { log("create failed: " + e.message); }
 };
 
-$("unlock").onclick = async () => {
+async function unlockWithPasskey() {
   if (!originGuard()) return;
   try {
     const rec = load();
@@ -318,8 +318,15 @@ $("unlock").onclick = async () => {
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
     setSession(await sessionFromBundle(plain, rec), "passkey");
-  } catch (e) { log("unlock failed: " + e.message); }
-};
+    return true;
+  } catch (e) { log("unlock failed: " + e.message); return false; }
+}
+$("unlock").onclick = unlockWithPasskey;
+async function requireCustody() {
+  if (session && session.custodyPriv) return true;
+  log("confirm with your passkey to continue");
+  return unlockWithPasskey();
+}
 
 $("recover").onclick = async () => {
   try {
@@ -640,7 +647,7 @@ $("copyBundle").onclick = async () => {
 };
 $("newRecovery").onclick = async () => {
   if (!session) return;
-  if (!session.custodyPriv) return log("unlock with passkey first: custody key is never kept in the session");
+  if (!(await requireCustody())) return;
   if (!(await askConfirm("Generate a new recovery code? The old one stops working."))) return;
   const code = A.recoveryCode();
   const rec = load();
@@ -656,7 +663,7 @@ $("newRecovery").onclick = async () => {
 
 $("exportKeys").onclick = async () => {
   if (!session) return;
-  if (!session.custodyPriv) return log("unlock with passkey first: custody key is never kept in the session");
+  if (!(await requireCustody())) return;
   if (!(await askConfirm("Show your private keys?\n\nAnyone with the custody key controls your FID forever. Never paste it into a website you do not trust, never share it. Only do this to import into another Hypersnap client you control."))) return;
   const phrase = await mnemonicFromEntropy(session.custodyPriv);
   $("keysOut").value =
