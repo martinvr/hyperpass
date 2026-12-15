@@ -59,10 +59,15 @@ Hypersnap node      grpc.castrater.xyz:3383 (SubmitMessage),
                     https://hypersnap.castrater.xyz (reads)
 ```
 
-Trust model: the relay is trusted for liveness, never authenticity.
-Keys are generated in the popup, sealed under the passkey PRF key, and
-the server cannot decrypt bundles. X verification needs no trusted
-middle party; the proof post plus signer keys are sufficient forever.
+Trust model: self-custodial with a trusted web application delivery
+layer. The relay cannot decrypt bundles and bundle writes must be
+signer-signed (relay verifies Ed25519 over the bundle hash, rejects
+signer changes and stale versions, writes atomically), but users do
+depend on the integrity of the delivered JavaScript. X verification
+needs no trusted middle party; the proof post plus signer keys are
+sufficient forever. Auto-posting a cast from the card only happens
+when the popup was opened by the card; casts arriving from a bare
+link require explicit confirmation.
 
 ## Files
 

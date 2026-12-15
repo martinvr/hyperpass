@@ -164,13 +164,30 @@ class Handler(SimpleHTTPRequestHandler):
             cid = u.path[len("/api/bundle/"):]
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             try:
-                rec = json.loads(body)
-                assert rec["credentialId"] == cid and rec["prfSealed"] or rec["recoverySealed"]
+                req = json.loads(body)
+                rec_json = req["recJson"]; sig = bytes.fromhex(req["sig"])
+                rec = json.loads(rec_json)
+                assert rec["credentialId"] == cid
+                assert rec.get("prfSealed") or rec.get("recoverySealed")
+                digest = hashlib.sha256(rec_json.encode()).hexdigest()
+                statement = ("hyperpass-bundle-v1 cid=" + cid +
+                             " sha256=" + digest).encode()
+                assert ed25519_verify(bytes.fromhex(rec["signerPub"]),
+                                      statement, sig)
             except Exception:
-                return self.send_json(400, {"error": "bad bundle record"})
+                return self.send_json(403, {"error": "bundle write not authorized"})
             with lock:
-                bundles = load_bundles(); bundles[cid] = rec
-                with open(BUNDLES, "w") as f: json.dump(bundles, f)
+                bundles = load_bundles()
+                old = bundles.get(cid)
+                if old:
+                    if old.get("signerPub") != rec.get("signerPub"):
+                        return self.send_json(403, {"error": "signer mismatch"})
+                    if int(rec.get("updatedAt", 0)) < int(old.get("updatedAt", 0)):
+                        return self.send_json(409, {"error": "stale bundle version"})
+                bundles[cid] = rec
+                tmp = BUNDLES + ".tmp"
+                with open(tmp, "w") as f: json.dump(bundles, f)
+                os.replace(tmp, BUNDLES)
             return self.send_json(200, {"stored": cid})
         return self.send_json(404, {"error": "not found"})
 

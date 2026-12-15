@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1115";
+const APP_VERSION = "v2026.12.15-1210";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -149,8 +149,10 @@ function applyPendingCast() {
   if (!pendingCast || !session || !session.fid) return;
   $("castText").value = pendingCast;
   showPanel("stepCast");
-  log("posting cast from the card");
-  setTimeout(() => $("cast").click(), 50);
+  if (window.opener) {
+    log("posting cast from the card");
+    setTimeout(() => $("cast").click(), 50);
+  } else log("cast from a link: confirm before posting");
 }
 window.addEventListener("hashchange", () => { readPendingCast(); applyPendingCast(); });
 function showStep() {
@@ -339,8 +341,15 @@ async function relay(path, opts) {
 }
 async function uploadBundle(rec) {
   try {
+    if (!session || !session.signerSeed) throw new Error("no signer session to authorize bundle write");
+    rec.updatedAt = Date.now();
+    const recJson = JSON.stringify(rec);
+    const digest = A.hex(new Uint8Array(await crypto.subtle.digest("SHA-256", A.enc.encode(recJson))));
+    const statement = "hyperpass-bundle-v1 cid=" + rec.credentialId + " sha256=" + digest;
+    const sig = A.hex(await A.signerSign(session.signerSeed, A.enc.encode(statement)));
     await relay("/api/bundle/" + rec.credentialId, { method: "PUT",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec) });
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recJson, sig }) });
     log("ciphertext stored locally + relay");
   } catch (e) { log("ciphertext stored locally; relay upload failed: " + e.message); }
 }
@@ -422,7 +431,7 @@ $("cast").onclick = async () => {
   if (!session || !session.fid) return;
   const text = $("castText").value.trim();
   if (!text) return log("cast text is empty");
-  if (!pendingCast && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
+  if (!(pendingCast && window.opener) && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
   try {
     const c = await H.buildCast({ signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid), text });
