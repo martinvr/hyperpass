@@ -228,8 +228,20 @@
     return envelope(data, sig, signerPub);
   }
 
-  async function buildCast({ signerSeed, signerPub, fid, text, timestamp }) {
-    const body = concat(pStr(4, text));
+  async function signed({ signerSeed, signerPub, fid, type, bodyField, body, timestamp }) {
+    const data = concat(pVar(1, type), pVar(2, fid), pVar(3, timestamp || nowFc()),
+      pVar(4, 1), pBytes(bodyField, body));
+    const hash = blake3_20(data);
+    const sig = await signerSign(signerSeed, hash);
+    return envelope(data, sig, signerPub);
+  }
+  const castId = (fid, hash) => concat(pVar(1, fid), pBytes(2, unhex(hash)));
+
+  async function buildCast({ signerSeed, signerPub, fid, text, parentFid, parentHash, timestamp }) {
+    const parts = [];
+    if (parentFid && parentHash) parts.push(pBytes(3, castId(parentFid, parentHash)));
+    parts.push(pStr(4, text));
+    const body = concat(...parts);
     const data = concat(pVar(1, 1), pVar(2, fid), pVar(3, timestamp || nowFc()),
       pVar(4, 1), pBytes(5, body));
     const hash = blake3_20(data);
@@ -246,6 +258,22 @@
     return envelope(data, sig, signerPub);
   }
 
+  // Reaction type 1=like 2=recast. Message type 3=add 4=remove.
+  async function buildReaction({ signerSeed, signerPub, fid, reactionType, targetFid, targetHash, remove, timestamp }) {
+    const body = concat(pVar(1, reactionType), pBytes(2, castId(targetFid, targetHash)));
+    return signed({ signerSeed, signerPub, fid, type: remove ? 4 : 3, bodyField: 7, body, timestamp });
+  }
+  // Link type "follow". Message type 5=add 6=remove.
+  async function buildLink({ signerSeed, signerPub, fid, targetFid, remove, timestamp }) {
+    const body = concat(pStr(1, "follow"), pVar(3, targetFid));
+    return signed({ signerSeed, signerPub, fid, type: remove ? 6 : 5, bodyField: 14, body, timestamp });
+  }
+  async function buildCastRemove({ signerSeed, signerPub, fid, targetHash, timestamp }) {
+    const body = pBytes(1, unhex(targetHash));
+    return signed({ signerSeed, signerPub, fid, type: 2, bodyField: 6, body, timestamp });
+  }
+
   return { sha256, blake3, blake3_20, minePow, gateCommitment, nowFc,
-           buildNativeOnboard, buildKeyAdd, buildCast, buildUserData };
+           buildNativeOnboard, buildKeyAdd, buildCast, buildUserData,
+           buildReaction, buildLink, buildCastRemove };
 });

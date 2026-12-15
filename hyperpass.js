@@ -47,6 +47,14 @@
         JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
       return identity;
     },
-    request,
+    async request(req) {
+      // Public reads skip the popup entirely.
+      if (req && req.type === "profile.read") {
+        const r = await fetch(origin + "/api/profile?fid=" + encodeURIComponent(req.fid));
+        if (!r.ok) throw new Error("profile read failed");
+        return { fid: req.fid, profile: (await r.json()).profile || {} };
+      }
+      return request(req);
+    },
   };
 })();

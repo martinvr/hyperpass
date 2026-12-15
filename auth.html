@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1440";
+const APP_VERSION = "v2026.12.15-1500";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -139,6 +139,7 @@ const save = r => localStorage.setItem(STORE, JSON.stringify(r));
 
 let profileDone = false;
 let pendingCast = null;
+let pendingParent = null;
 function readPendingCast() {
   if (!location.hash.startsWith("#cast=")) return;
   try { pendingCast = decodeURIComponent(location.hash.slice(6)).slice(0, 320); }
@@ -187,6 +188,8 @@ async function handleSdkReq() {
     const text = String(sdkReq.text || "").slice(0, 320);
     if (!text) return sdkReply(null, "empty cast");
     pendingCast = text;
+    pendingParent = sdkReq.parentFid && sdkReq.parentHash
+      ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : null;
     $("castText").value = text;
     showPanel("stepCast");
     log(app + " requests a cast. Confirm to post.");
@@ -202,6 +205,64 @@ async function handleSdkReq() {
     const sig = A.hex(await A.signerSign(session.signerSeed, A.enc.encode(statement)));
     return sdkReply({ fid: session.fid, game, score, statement, signature: sig,
       signerPub: A.hex(session.signerPub) });
+  }
+
+  const submitSdk = async (built) => {
+    const r = await submit(built.message);
+    return { hash: r.hash || A.hex(built.hash), fid: session.fid };
+  };
+  if (sdkReq.type === "profile.read") {
+    const fid = Number(sdkReq.fid || session.fid);
+    const profile = (await relay("/api/profile?fid=" + fid)).profile || {};
+    return sdkReply({ fid, profile });
+  }
+  if (sdkReq.type === "profile.update") {
+    const fields = [[1,"pfp",sdkReq.pfp],[2,"display name",sdkReq.displayName],
+      [3,"bio",sdkReq.bio],[5,"url",sdkReq.url],[7,"location",sdkReq.location],
+      [9,"github",sdkReq.github],[10,"banner",sdkReq.banner]]
+      .filter(f => typeof f[2] === "string" && f[2].length);
+    if (!fields.length) return sdkReply(null, "no profile fields");
+    if (!(await askConfirm(app + " wants to update your profile as FID " + session.fid + ".\n\n" +
+        fields.map(f => f[1] + ": " + f[2]).join("\n"))))
+      return sdkReply(null, "user rejected");
+    for (const [type,,value] of fields) {
+      await submit((await H.buildUserData({ signerSeed: session.signerSeed,
+        signerPub: session.signerPub, fid: BigInt(session.fid),
+        userDataType: type, value: String(value).slice(0, 256) })).message);
+      await sleep(1100);
+    }
+    const profile = (await relay("/api/profile?fid=" + session.fid)).profile || {};
+    return sdkReply({ fid: session.fid, profile });
+  }
+  if (sdkReq.type === "reaction.like" || sdkReq.type === "reaction.recast" ||
+      sdkReq.type === "reaction.remove") {
+    const verb = sdkReq.type === "reaction.like" ? "like"
+      : sdkReq.type === "reaction.recast" ? "recast" : "remove your reaction from";
+    if (!(await askConfirm(app + " wants you to " + verb + " a cast as FID " + session.fid + ".")))
+      return sdkReply(null, "user rejected");
+    return sdkReply(await submitSdk(await H.buildReaction({
+      signerSeed: session.signerSeed, signerPub: session.signerPub,
+      fid: BigInt(session.fid),
+      reactionType: sdkReq.type === "reaction.recast" ? 2 : 1,
+      targetFid: BigInt(sdkReq.targetFid), targetHash: sdkReq.targetHash,
+      remove: sdkReq.type === "reaction.remove" })));
+  }
+  if (sdkReq.type === "link.follow" || sdkReq.type === "link.unfollow") {
+    const verb = sdkReq.type === "link.follow" ? "follow" : "unfollow";
+    if (!(await askConfirm(app + " wants you to " + verb + " FID " + sdkReq.targetFid +
+        " as FID " + session.fid + ".")))
+      return sdkReply(null, "user rejected");
+    return sdkReply(await submitSdk(await H.buildLink({
+      signerSeed: session.signerSeed, signerPub: session.signerPub,
+      fid: BigInt(session.fid), targetFid: BigInt(sdkReq.targetFid),
+      remove: sdkReq.type === "link.unfollow" })));
+  }
+  if (sdkReq.type === "cast.remove") {
+    if (!(await askConfirm(app + " wants you to delete a cast as FID " + session.fid + ".")))
+      return sdkReply(null, "user rejected");
+    return sdkReply(await submitSdk(await H.buildCastRemove({
+      signerSeed: session.signerSeed, signerPub: session.signerPub,
+      fid: BigInt(session.fid), targetHash: sdkReq.targetHash })));
   }
   return sdkReply(null, "unknown request type");
 }
@@ -526,7 +587,8 @@ $("cast").onclick = async () => {
   if (!(pendingCast && window.opener) && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
   try {
     const c = await H.buildCast({ signerSeed: session.signerSeed,
-      signerPub: session.signerPub, fid: BigInt(session.fid), text });
+      signerPub: session.signerPub, fid: BigInt(session.fid), text,
+      ...(pendingParent || {}) });
     const r = await submit(c.message);
     log("cast submitted, hash " + r.hash + "; reading back...");
     for (let i = 0; i < 60; i++) {

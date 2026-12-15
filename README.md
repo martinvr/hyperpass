@@ -58,6 +58,13 @@ requires explicit approval. Self-hosting is one line:
 `Hyperpass.configure({ origin: "https://pass.example.com" })`.
 Demo: `sdk-demo.html` on the hosted origin.
 
+SDK v1.0 methods, all consent-gated in the popup except public reads:
+`identity.read`, `profile.read` (no popup), `profile.update`
+(display name, bio, pfp URL, url, location, github, banner; username
+is not settable), `cast.publish` (optional parentFid/parentHash for
+replies), `cast.remove`, `reaction.like`, `reaction.recast`,
+`reaction.remove`, `link.follow`, `link.unfollow`, `score.sign`.
+
 ## Architecture
 
 ```
