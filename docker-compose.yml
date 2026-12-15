@@ -1,0 +1,9 @@
+services:
+  hypersnap-auth:
+    build: .
+    container_name: hypersnap-auth
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4471:4471"
+    volumes:
+      - ./bundles.json:/app/bundles.json

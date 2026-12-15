@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hypersnap Auth — signer origin prototype</title>
+<style>
+body{margin:0;background:#0b0e1a;color:#eef1ff;font-family:ui-monospace,Menlo,monospace;padding:20px}
+h1{font-size:22px;text-transform:uppercase}h1 span{color:#ffd23f}
+p{color:#aab4d8;line-height:1.55;font-size:14px}
+button{display:block;width:100%;margin:10px 0;padding:14px;font:inherit;font-weight:bold;
+ background:#ffd23f;color:#141414;border:0;border-radius:10px;cursor:pointer}
+button.secondary{background:#141a30;color:#cdd8ff;border:2px solid #2a3460}
+button:disabled{opacity:.4;cursor:default}
+input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;
+ color:#eef1ff;border:2px solid #2a3460;border-radius:10px}
+#log{white-space:pre-wrap;word-break:break-all;background:#05070f;border:1px solid #2a3460;
+ border-radius:10px;padding:12px;font-size:12px;line-height:1.6;min-height:120px}
+#recovery{display:none;background:#2a1a05;border:2px dashed #ffd23f;border-radius:10px;
+ padding:14px;margin:12px 0;text-align:center}
+#recovery b{font-size:20px;letter-spacing:2px;color:#ffd23f}
+.warn{color:#ff5d73}
+</style></head><body>
+<h1 id="authHeadline">New <span>Hypersnap</span> account</h1>
+<p id="authIntro">This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.</p>
+
+<p id="statusLine" style="background:#141a30;border-radius:10px;padding:10px 14px;color:#ffd23f"></p>
+<div id="stepStart">
+<p id="startTitle"><b>Step 1 of 4: your passkey</b> (one time)</p>
+<button id="unlock">Unlock with passkey</button>
+<button id="create" class="secondary">Create passkey + new account</button>
+<p id="startHint"></p>
+<p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
+<a href="https://auth.castrater.xyz/auth.html" target="_blank" style="color:#ffd23f">Open this page in Safari</a>
+and unlock there, or use your recovery code below.</p>
+<details><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Other ways in</summary>
+<input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
+<button id="recover" class="secondary">Unlock with recovery code</button>
+<input id="importJson" placeholder="Paste existing bundle JSON to import">
+<button id="import" class="secondary">Import bundle</button>
+</details>
+</div>
+<div id="stepRegister" style="display:none">
+<p><b>Step 2 of 4: register</b> (one time)<br>
+Mines a small proof of work and mints your FID. About a minute.</p>
+<button id="register" disabled>Register my new FID</button>
+</div>
+<div id="stepProfile" style="display:none">
+<p><b>Step 3 of 4: who are you?</b> (one time, editable later)</p>
+<input id="displayName" placeholder="Display name" maxlength="32">
+<input id="bio" placeholder="Bio (optional)" maxlength="256">
+<button id="profile" class="secondary" disabled>Save profile</button>
+</div>
+<div id="stepHome" style="display:none">
+<p><b>What do you want to do?</b></p>
+<button id="menuCast">Cast</button>
+<button id="menuVerify" class="secondary">Verify my X account</button>
+<button id="menuKeys" class="secondary">Settings</button>
+<p id="xVerifiedNote" style="display:none;color:#7ee2a0"></p>
+<button id="menuLock" class="secondary">Lock</button>
+</div>
+<div id="stepCast" style="display:none">
+<p><b>Cast</b><br>Write something. It posts to Hypersnap under your FID.</p>
+<textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
+ style="width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px"></textarea>
+<button id="cast" disabled>Post cast</button>
+<button class="secondary backHome">Back</button>
+</div>
+<div id="stepVerify" style="display:none">
+<p><b>Optional, one time: verify your X account</b><br>
+1. Enter your handle. 2. Post the signed proof we make here.
+3. Paste the post URL back. The post itself is the proof:
+no server record, anyone can re-check it.</p>
+<input id="xHandle" placeholder="Your X handle, e.g. publicproof">
+<button id="xStart" class="secondary" disabled>Make my signed proof post</button>
+<div id="xStep">
+<p id="xInstructions">Already posted your proof? Paste the post URL and check it.</p>
+<input id="xPostUrl" placeholder="Paste your post URL">
+<button id="xCheck">Check my post</button>
+<button id="xReset" class="secondary">Reset verification</button>
+</div>
+<button class="secondary backHome">Back</button>
+</div>
+<div id="stepKeys" style="display:none">
+<p><b>Settings</b></p>
+<p><b>Account</b></p>
+<button id="reverify" class="secondary">Re-verify X account</button>
+<p><b>Security</b></p>
+<button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
+<button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
+<button id="exportKeys" class="secondary">Export seed phrase for another client</button>
+<textarea id="keysOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#ff7b7b;border:2px solid #ff5d73;border-radius:10px"></textarea>
+<p><b>Move to another device</b><br>
+Scan the QR with the other device, then enter your recovery code there.</p>
+<button id="showQr" class="secondary">Show QR for another device</button>
+<div id="qrBox" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center"></div>
+<button id="downloadBundle" class="secondary">Show encrypted bundle</button>
+<textarea id="bundleOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px"></textarea>
+<button id="copyBundle" class="secondary" style="display:none">Copy bundle</button>
+<p id="keysNote"></p>
+<button class="secondary backHome">Back</button>
+</div>
+<div id="recovery"><p>Save this recovery code. It is the only other way
+into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
+<div id="confirmBox" style="display:none;background:#141a30;border:2px solid #ffd23f;border-radius:10px;padding:14px;margin:12px 0">
+<p id="confirmText" style="white-space:pre-wrap"></p>
+<button id="confirmYes">Yes, do it</button>
+<button id="confirmNo" class="secondary">Cancel</button>
+</div>
+<details><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Details log</summary>
+<div id="log"></div></details>
+
+<script src="qrcode.min.js"></script>
+<script src="bip39.js"></script>
+<script src="auth-crypto.js"></script>
+<script src="hypersnap.js"></script>
+<script>
+"use strict";
+const APP_VERSION = "v2026.12.15-1115";
+const A = window.HSAuth;
+const H = window.HSHypersnap;
+const STORE = "hs-auth-v1";
+const PRF_SALT = A.enc.encode("hypersnap-auth-prf-v1");
+/* Production: the card lives on another origin. Allowlist it here and
+   point the card's AUTH_URL at this origin. Prototype: same origin. */
+const ALLOWED_ORIGINS = [location.origin];
+const ORIGIN_OK = location.protocol === "https:" || location.hostname === "localhost";
+function originGuard() {
+  if (ORIGIN_OK) return true;
+  log("passkeys cannot run on this origin: " + location.origin);
+  log("Serve the folder and open http://localhost:8765/index.html exactly.");
+  log("Not file://, not 127.0.0.1, not an in-app preview. Or use HTTPS.");
+  return false;
+}
+let session = null; // {custodyPriv, signerSeed, custody, signerPub, fid}
+const $ = id => document.getElementById(id);
+try { $("version").textContent = APP_VERSION; } catch (e) {}
+const log = m => { $("log").textContent += m + "\n"; };
+const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch (e) { return null; } };
+const save = r => localStorage.setItem(STORE, JSON.stringify(r));
+
+let profileDone = false;
+let pendingCast = null;
+function readPendingCast() {
+  if (!location.hash.startsWith("#cast=")) return;
+  try { pendingCast = decodeURIComponent(location.hash.slice(6)).slice(0, 320); }
+  catch (e) { pendingCast = null; }
+  if (pendingCast) history.replaceState(null, "", location.pathname);
+}
+function applyPendingCast() {
+  if (!pendingCast || !session || !session.fid) return;
+  $("castText").value = pendingCast;
+  showPanel("stepCast");
+  log("posting cast from the card");
+  setTimeout(() => $("cast").click(), 50);
+}
+window.addEventListener("hashchange", () => { readPendingCast(); applyPendingCast(); });
+function showStep() {
+  const stage = !session ? "stepStart"
+    : !session.fid ? "stepRegister"
+    : !profileDone ? "stepProfile" : "stepHome";
+  for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
+                    "stepCast","stepVerify","stepKeys"])
+    $(id).style.display = id === stage ? "block" : "none";
+  const hasBundle = !!load();
+  $("unlock").style.display = hasBundle ? "block" : "none";
+  $("create").className = hasBundle ? "secondary" : "";
+  $("startTitle").innerHTML = hasBundle
+    ? "<b>Welcome back</b>" : "<b>Step 1 of 4: your passkey</b> (one time)";
+  $("authHeadline").innerHTML = hasBundle
+    ? "Your <span>Hypersnap</span> account" : "New <span>Hypersnap</span> account";
+  $("authIntro").textContent = hasBundle
+    ? "Welcome back. Unlock to continue."
+    : "This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.";
+  $("startHint").textContent = hasBundle ? ""
+    : "No account on this device yet. Create one, or import a bundle below.";
+  $("statusLine").textContent = !session ? "Not signed in"
+    : !session.fid ? "Keys ready. One step left: register."
+    : "Signed in as FID " + session.fid;
+}
+async function refreshProfile() {
+  if (!session || !session.fid) return;
+  try {
+    const r = await relay("/api/profile?fid=" + session.fid);
+    profileDone = !!(r.profile && r.profile.display);
+    if (r.profile && r.profile.twitter) {
+      $("menuVerify").style.display = "none";
+      $("xVerifiedNote").style.display = "block";
+      $("xVerifiedNote").textContent = "X verified: @" + r.profile.twitter +
+        ". Re-verify lives in Settings.";
+      try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "{}");
+        sv.verified = true; sv.handle = r.profile.twitter;
+        localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
+    }
+    if (profileDone && !$("displayName").value) {
+      $("displayName").value = r.profile.display;
+      $("bio").value = r.profile.bio || "";
+    }
+  } catch (e) { /* relay offline: keep current stage */ }
+  showStep();
+  applyPendingCast();
+}
+function setSession(s, how) {
+  session = s;
+  try {
+    if (s) localStorage.setItem("hs-session", JSON.stringify({
+      signerSeed: A.hex(s.signerSeed),
+      custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null,
+      exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
+    else localStorage.removeItem("hs-session");
+  } catch (e) {}
+  if (!s) profileDone = false;
+  showStep();
+  applyPendingCast();
+  if (s && s.fid) refreshProfile();
+
+  $("register").disabled = !(s && !s.fid);
+  $("cast").disabled = !(s && s.fid);
+  $("profile").disabled = !(s && s.fid);
+  $("reseal").disabled = !s;
+  $("xStart").disabled = !(s && s.fid);
+  if (s) {
+    log("unlocked via " + how);
+    log("custody " + s.custody);
+    log("signer  " + A.hex(s.signerPub));
+    log("fid     " + (s.fid || "pending registration"));
+    if (window.opener) window.opener.postMessage(
+      { type: "hs-auth-session", custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null },
+      ALLOWED_ORIGINS[0]);
+  }
+}
+
+function askConfirm(message) {
+  return new Promise(resolve => {
+    $("confirmText").textContent = message;
+    $("confirmBox").style.display = "block";
+    $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("confirmYes").onclick = () => { $("confirmBox").style.display = "none"; resolve(true); };
+    $("confirmNo").onclick = () => { $("confirmBox").style.display = "none"; resolve(false); };
+  });
+}
+async function prfOutput(credentialId) {
+  const opts = { publicKey: {
+    challenge: A.rand(32), rpId: location.hostname,
+    userVerification: "required", timeout: 120000,
+    extensions: { prf: { eval: { first: PRF_SALT } } } } };
+  if (credentialId) opts.publicKey.allowCredentials =
+    [{ type: "public-key", id: A.unb64(credentialId) }];
+  const cred = await navigator.credentials.get(opts);
+  const ext = cred.getClientExtensionResults();
+  const out = ext && ext.prf && ext.prf.results && ext.prf.results.first;
+  return { credentialId: A.b64(new Uint8Array(cred.rawId)),
+           prf: out ? new Uint8Array(out) : null };
+}
+async function bundleFromKeys(custodyPriv, signerSeed) {
+  const custody = A.custodyAddress(custodyPriv);
+  const { pub } = await A.signerKeys(signerSeed);
+  return { custody, signerPub: pub,
+           plain: A.enc.encode(JSON.stringify(
+             { custodyPriv: A.hex(custodyPriv), signerSeed: A.hex(signerSeed) })) };
+}
+async function sessionFromBundle(plain, meta) {
+  const j = JSON.parse(A.dec.decode(plain));
+  return { custodyPriv: A.unhex(j.custodyPriv), signerSeed: A.unhex(j.signerSeed),
+           custody: meta.custody, signerPub: A.unhex(meta.signerPub), fid: meta.fid || null };
+}
+
+$("create").onclick = async () => {
+  if (!originGuard()) return;
+  try {
+    if (load() && !(await askConfirm("A bundle already exists here. Replace it? The old keys are gone."))) return;
+    log("creating passkey...");
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: A.rand(32),
+      rp: { name: "Hypersnap Auth (prototype)" },
+      user: { id: A.rand(16), name: "hypersnap-user", displayName: "Hypersnap user" },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      timeout: 120000,
+      extensions: { prf: { eval: { first: PRF_SALT } } } } });
+    const credentialId = A.b64(new Uint8Array(cred.rawId));
+    log("passkey created, asking for PRF output...");
+    const { prf } = await prfOutput(credentialId);
+    const custodyPriv = A.rand(32);
+    const signerSeed = new Uint8Array(await crypto.subtle.digest("SHA-256",
+      A.concat(A.enc.encode("hypersnap-signer-v1:"), custodyPriv)));
+    const { custody, signerPub, plain } = await bundleFromKeys(custodyPriv, signerSeed);
+    const salt = A.rand(16), code = A.recoveryCode();
+    const rec = { v: 1, credentialId, salt: A.b64(salt), custody,
+                  signerPub: A.hex(signerPub), fid: null,
+                  created: new Date().toISOString(), prfSealed: null, recoverySealed: null };
+    if (prf) {
+      const key = await A.aesKeyFromSecret(prf, salt, "hs-auth-bundle-v1");
+      rec.prfSealed = await A.seal(key, plain, "custody:" + custody);
+      log("bundle sealed with passkey PRF key");
+    } else {
+      log("WARNING: this passkey provider returned no PRF output.");
+      log("Bundle is recovery-code only on this device. Degraded mode.");
+    }
+    const rkey = await A.aesKeyFromRecovery(code, salt);
+    rec.recoverySealed = await A.seal(rkey, plain, "custody:" + custody);
+    save(rec);
+    $("codeOut").textContent = code;
+    $("recovery").style.display = "block";
+    setSession({ custodyPriv, signerSeed, custody, signerPub }, "create");
+    await uploadBundle(rec);
+  } catch (e) { log("create failed: " + e.message); }
+};
+
+$("unlock").onclick = async () => {
+  if (!originGuard()) return;
+  try {
+    const rec = load();
+    if (!rec) return log("no bundle here yet. Create one first.");
+    if (!rec.prfSealed) return log("this bundle has no PRF seal. Use the recovery code.");
+    const { prf } = await prfOutput(rec.credentialId);
+    if (!prf) return log("no PRF output from this passkey provider.");
+    const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
+    const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
+    setSession(await sessionFromBundle(plain, rec), "passkey");
+  } catch (e) { log("unlock failed: " + e.message); }
+};
+
+$("recover").onclick = async () => {
+  try {
+    const rec = load();
+    if (!rec) return log("no bundle here yet.");
+    const code = $("code").value.trim().toUpperCase();
+    const key = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
+    const plain = await A.open(key, rec.recoverySealed, "custody:" + rec.custody);
+    setSession(await sessionFromBundle(plain, rec), "recovery code");
+  } catch (e) { log("recovery failed: wrong code or damaged bundle"); }
+};
+
+
+async function relay(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("relay " + r.status));
+  return j;
+}
+async function uploadBundle(rec) {
+  try {
+    await relay("/api/bundle/" + rec.credentialId, { method: "PUT",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec) });
+    log("ciphertext stored locally + relay");
+  } catch (e) { log("ciphertext stored locally; relay upload failed: " + e.message); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function submit(message) {
+  return relay("/api/submit", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: A.hex(message) }) });
+}
+function mineInWorker(custody, anchorHash, bits) {
+  return new Promise((resolve, reject) => {
+    const src = "importScripts('" + location.origin + "/auth-crypto.js','" +
+      location.origin + "/hypersnap.js');" +
+      "onmessage=e=>{const d=e.data;const t=Date.now();" +
+      "const nonce=HSHypersnap.minePow(HSAuth.unhex(d.custody),HSAuth.unhex(d.anchor),d.bits," +
+      "n=>postMessage({progress:n}));postMessage({nonce,ms:Date.now()-t});};";
+    let w;
+    try { w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); }
+    catch (e) { return reject(e); }
+    w.onmessage = e => {
+      if (e.data.progress) log("mining... " + e.data.progress.toLocaleString() + " nonces");
+      else { w.terminate(); resolve(e.data); }
+    };
+    w.onerror = e => { w.terminate(); reject(new Error(e.message || "worker failed")); };
+    w.postMessage({ custody, anchor: anchorHash, bits });
+  });
+}
+$("register").onclick = async () => {
+  if (!session || session.fid) return;
+  if (!(await askConfirm("Register a real Hypersnap FID for custody " + session.custody +
+      "?\n\nOne FID per custody address, no rotation in the current release. " +
+      "This is the identity your passkey bundle controls."))) return;
+  $("register").disabled = true;
+  try {
+    let fid = null;
+    try { fid = (await relay("/api/native-account?custody=" + session.custody)).fid; }
+    catch (e) { /* not registered yet */ }
+    if (!fid) {
+      const info = await relay("/api/registration-info");
+      if (!info.active) throw new Error("native registration not active on relay node");
+      log("anchor height " + info.anchorBlockHeight + ", mining " +
+          info.minDifficultyBits + "-bit proof of work...");
+      const { nonce, ms } = await mineInWorker(session.custody.slice(2),
+        info.anchorBlockHash, info.minDifficultyBits);
+      log("PoW mined: nonce " + nonce + " in " + (ms / 1000).toFixed(1) + "s");
+      const onboard = H.buildNativeOnboard({ custodyPriv: session.custodyPriv,
+        anchorHeight: info.anchorBlockHeight, anchorHash: A.unhex(info.anchorBlockHash),
+        bits: info.minDifficultyBits, nonce });
+      const r = await submit(onboard.message);
+      log("NativeOnboard submitted, hash " + r.hash + "; polling for FID...");
+      for (let i = 0; i < 90 && !fid; i++) {
+        await sleep(1000);
+        try { fid = (await relay("/api/native-account?custody=" + session.custody)).fid; }
+        catch (e) { /* not yet */ }
+      }
+      if (!fid) throw new Error("FID not assigned within 90s; press Register again to resume");
+    }
+    log("*** FID " + fid + " ***");
+    session.fid = fid;
+    const rec = load(); if (rec) { rec.fid = fid; save(rec); await uploadBundle(rec); }
+    log("adding signer via gasless KEY_ADD...");
+    const ka = await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+      signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid) });
+    await submit(ka.message);
+    let active = false;
+    for (let i = 0; i < 90 && !active; i++) {
+      await sleep(1000);
+      const r = await relay("/api/signers?fid=" + fid).catch(() => ({ signers: [] }));
+      active = r.signers.some(x => x.key === A.hex(session.signerPub));
+    }
+    log(active ? "signer active on FID " + fid : "signer not visible yet; check again shortly");
+    setSession(session, "registration");
+  } catch (e) {
+    log("register failed: " + e.message);
+    $("register").disabled = !(session && !session.fid);
+  }
+};
+$("cast").onclick = async () => {
+  if (!session || !session.fid) return;
+  const text = $("castText").value.trim();
+  if (!text) return log("cast text is empty");
+  if (!pendingCast && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
+  try {
+    const c = await H.buildCast({ signerSeed: session.signerSeed,
+      signerPub: session.signerPub, fid: BigInt(session.fid), text });
+    const r = await submit(c.message);
+    log("cast submitted, hash " + r.hash + "; reading back...");
+    for (let i = 0; i < 60; i++) {
+      await sleep(1000);
+      try {
+        const got = await relay("/api/cast?fid=" + session.fid + "&hash=" + r.hash);
+        log('read-back ok: FID ' + got.fid + ' "' + got.text + '"');
+        $("castText").value = ""; pendingCast = null;
+        if (window.opener) { window.opener.postMessage({ type: "hs-cast-done", hash: r.hash, text: got.text, fid: got.fid }, "*"); window.close(); }
+        return;
+      } catch (e) { /* not yet */ }
+    }
+    log("cast not readable within 60s; it may still land");
+  } catch (e) { log("cast failed: " + e.message); }
+};
+
+$("profile").onclick = async () => {
+  if (!session || !session.fid) return;
+  const fields = [[2, $("displayName").value.trim(), "display name"],
+                  [3, $("bio").value.trim(), "bio"]].filter(f => f[1]);
+  if (!fields.length) return log("enter a display name first");
+  if (!(await askConfirm("Set profile on FID " + session.fid + "?\n\n" +
+      fields.map(f => f[2] + ": " + f[1]).join("\n")))) return;
+  try {
+    for (const [type, value, label] of fields) {
+      const m = await H.buildUserData({ signerSeed: session.signerSeed,
+        signerPub: session.signerPub, fid: BigInt(session.fid),
+        userDataType: type, value });
+      await submit(m.message);
+      log(label + " submitted: " + value);
+      await sleep(1100);
+    }
+    for (let i = 0; i < 30; i++) {
+      await sleep(1000);
+      const r = await relay("/api/profile?fid=" + session.fid).catch(() => null);
+      if (r && fields.every(f => Object.values(r.profile).includes(f[1]))) {
+        log("profile read-back ok: " + JSON.stringify(r.profile));
+        profileDone = true; showStep();
+        return;
+      }
+    }
+    log("profile not readable within 30s; it may still land");
+  } catch (e) { log("profile failed: " + e.message); }
+};
+
+$("import").onclick = () => {
+  try {
+    const rec = JSON.parse($("importJson").value.trim());
+    if (!rec.custody || !rec.signerPub || !rec.recoverySealed)
+      throw new Error("not a bundle record");
+    save(rec);
+    log("bundle imported for custody " + rec.custody + " fid " + (rec.fid || "pending"));
+    log("unlock with your recovery code, then create a passkey on this device");
+  } catch (e) { log("import failed: " + e.message); }
+};
+$("reseal").onclick = async () => {
+  if (!session) return;
+  if (!originGuard()) return;
+  try {
+    log("creating passkey for " + location.hostname + "...");
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: A.rand(32),
+      rp: { name: "Hypersnap Auth" },
+      user: { id: A.rand(16), name: "fid-" + (session.fid || "pending"),
+              displayName: "Hypersnap FID " + (session.fid || "") },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      timeout: 120000,
+      extensions: { prf: { eval: { first: PRF_SALT } } } } });
+    const credentialId = A.b64(new Uint8Array(cred.rawId));
+    const { prf } = await prfOutput(credentialId);
+    if (!prf) return log("no PRF output; bundle unchanged, recovery code still works");
+    const rec = load();
+    const { plain } = await bundleFromKeys(session.custodyPriv, session.signerSeed);
+    const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
+    rec.credentialId = credentialId;
+    rec.prfSealed = await A.seal(key, plain, "custody:" + rec.custody);
+    rec.fid = session.fid || rec.fid;
+    save(rec);
+    log("bundle re-sealed with passkey for " + location.hostname);
+    await uploadBundle(rec);
+  } catch (e) { log("re-seal failed: " + e.message); }
+};
+
+$("xStart").onclick = async () => {
+  if (!session || !session.fid) return;
+  const handle = $("xHandle").value.trim().replace(/^@/, "");
+  if (!handle) return log("enter your X handle first");
+  try {
+    // Signed locally by the FID's signer. No code is issued and nothing
+    // is stored on any server: the X post carries the whole proof.
+    const statement = "hypersnap-x-link-v1 fid=" + session.fid +
+      " handle=" + handle.toLowerCase();
+    const sig = A.hex(await A.signerSign(session.signerSeed, A.enc.encode(statement)));
+    const postText = "Linking my Hypersnap FID " + session.fid + " to @" +
+      handle + ". Proof: " + sig;
+    $("xStep").style.display = "block";
+    $("xInstructions").innerHTML = "Post this from @" + handle +
+      ", then paste the post URL below:<br><b>" + postText + "</b><br>" +
+      '<a target="_blank" style="color:#ffd23f" href="https://x.com/intent/post?text=' +
+      encodeURIComponent(postText) + '">Tap to post it on X</a>';
+    localStorage.setItem("hs-x-verify", JSON.stringify({ handle, postText }));
+    log("signed X-link proof for @" + handle + " (nothing stored server-side)");
+  } catch (e) {
+    log("X proof failed: " + e.message);
+    $("xInstructions").innerHTML = "<b style='color:#ff7b7b'>Could not make proof: " +
+      e.message + "</b>";
+  }
+};
+$("xCheck").onclick = async () => {
+  const fid = (session && session.fid) || (load() && load().fid);
+  if (!fid) return log("no FID yet: finish setup first");
+  try {
+    const r = await relay("/api/x-verify", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fid, url: $("xPostUrl").value.trim() }) });
+    log("X account verified: @" + r.handle + " for FID " + r.fid);
+    try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "{}");
+      sv.verified = true; sv.handle = r.handle;
+      localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
+    if (!session) {
+      $("stepVerify").innerHTML = "<p><b>X account verified: @" + r.handle +
+        "</b><br>Unlock with your passkey to write it to your profile.</p>";
+      return;
+    }
+    const m = await H.buildUserData({ signerSeed: session.signerSeed,
+      signerPub: session.signerPub, fid: BigInt(session.fid),
+      userDataType: 8, value: r.handle.toLowerCase() });
+    await submit(m.message);
+    log("twitter handle written to profile: " + r.handle);
+    await sleep(1100);
+    const cast = await H.buildCast({ signerSeed: session.signerSeed,
+      signerPub: session.signerPub, fid: BigInt(session.fid),
+      text: "X account linked: @" + r.handle + " " + r.postUrl });
+    const cr = await submit(cast.message);
+    log("link cast posted: " + cr.hash);
+    $("stepVerify").innerHTML = "<p><b>X account verified: @" + r.handle +
+      "</b><br>Linked to FID " + r.fid + ". The handle is now on your Hypersnap profile.</p>";
+  } catch (e) {
+    log("X verify failed: " + e.message);
+    $("xInstructions").innerHTML += "<br><b style='color:#ff7b7b'>Check failed: " +
+      e.message + "</b>";
+  }
+};
+
+function goHome() {
+  try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "null");
+    if (sv && sv.verified) $("menuVerify").style.display = "none"; } catch (e) {}
+  showStep();
+}
+document.querySelectorAll(".backHome").forEach(b => b.onclick = goHome);
+function showPanel(id) {
+  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys"])
+    $(p).style.display = p === id ? "block" : "none";
+}
+$("menuCast").onclick = () => showPanel("stepCast");
+$("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
+$("menuKeys").onclick = () => showPanel("stepKeys");
+$("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };
+function verifyState() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("hs-x-verify") || "null"); } catch (e) {}
+  const codeOut = !!(saved && saved.code && !saved.verified);
+  $("xHandle").style.display = codeOut ? "none" : "block";
+  $("xStart").style.display = codeOut ? "none" : "block";
+  $("xReset").style.display = codeOut ? "block" : "none";
+  if (saved && saved.verified) {
+    $("stepVerify").querySelector("p").innerHTML =
+      "<b>X account verified: @" + saved.handle + "</b><br>Linked to your FID.";
+  }
+}
+$("xReset").onclick = () => {
+  localStorage.removeItem("hs-x-verify");
+  $("xHandle").value = ""; $("xPostUrl").value = "";
+  $("xInstructions").textContent = "Start again: enter your handle and get a code.";
+  verifyState();
+};
+$("downloadBundle").onclick = () => {
+  const rec = load(); if (!rec) return;
+  const text = JSON.stringify(rec, null, 2);
+  $("bundleOut").value = text;
+  $("bundleOut").style.display = "block";
+  $("copyBundle").style.display = "block";
+  try {
+    const blob = new Blob([text], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "hypersnap-bundle-fid-" + (rec.fid || "pending") + ".json";
+    a.click();
+  } catch (e) {}
+  $("keysNote").textContent = "Your encrypted bundle is shown below. " +
+    "Save it somewhere safe. On another device: import it, unlock " +
+    "with your recovery code, then create a passkey on that device.";
+};
+$("copyBundle").onclick = async () => {
+  $("bundleOut").select();
+  try { await navigator.clipboard.writeText($("bundleOut").value);
+    $("keysNote").textContent = "Bundle copied.";
+  } catch (e) {
+    document.execCommand && document.execCommand("copy");
+    $("keysNote").textContent = "Bundle selected. Copy it with Cmd+C.";
+  }
+};
+$("newRecovery").onclick = async () => {
+  if (!session) return;
+  if (!session.custodyPriv) return log("unlock with passkey first: custody key is never kept in the session");
+  if (!(await askConfirm("Generate a new recovery code? The old one stops working."))) return;
+  const code = A.recoveryCode();
+  const rec = load();
+  const plain = A.enc.encode(JSON.stringify(
+    { custodyPriv: A.hex(session.custodyPriv), signerSeed: A.hex(session.signerSeed) }));
+  const rkey = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
+  rec.recoverySealed = await A.seal(rkey, plain, "custody:" + session.custody);
+  save(rec); uploadBundle(rec);
+  $("codeOut").textContent = code;
+  $("recovery").style.display = "block";
+  $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again.";
+};
+
+$("exportKeys").onclick = async () => {
+  if (!session) return;
+  if (!session.custodyPriv) return log("unlock with passkey first: custody key is never kept in the session");
+  if (!(await askConfirm("Show your private keys?\n\nAnyone with the custody key controls your FID forever. Never paste it into a website you do not trust, never share it. Only do this to import into another Hypersnap client you control."))) return;
+  const phrase = await mnemonicFromEntropy(session.custodyPriv);
+  $("keysOut").value =
+    "Seed phrase (24 words):\n" + phrase + "\n\n" +
+    "FID: " + (session.fid || "not registered") + "\n" +
+    "Custody address: " + session.custody + "\n" +
+    "Custody private key: 0x" + A.hex(session.custodyPriv) + "\n" +
+    "Signer public key: " + A.hex(session.signerPub);
+  $("keysOut").style.display = "block";
+  $("keysNote").textContent = "Write the seed phrase down offline. It encodes your " +
+    "custody key directly, so a client importing it as raw entropy recovers this FID. " +
+    "Standard wallet derivation gives a different account, use the private key there. " +
+    "Keep both secret.";
+};
+
+async function mnemonicFromEntropy(entropy) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", entropy));
+  const bits = [];
+  for (const b of entropy) for (let i = 7; i >= 0; i--) bits.push((b >> i) & 1);
+  for (let i = 7; i >= 0; i--) bits.push((hash[0] >> i) & 1);
+  const words = [];
+  for (let i = 0; i < bits.length; i += 11) {
+    let idx = 0;
+    for (let j = 0; j < 11; j++) idx = (idx << 1) | bits[i + j];
+    words.push(window.BIP39_WORDS[idx]);
+  }
+  return words.join(" ");
+}
+
+$("showQr").onclick = () => {
+  const rec = load(); if (!rec) return;
+  const url = location.origin + location.pathname + "#import=" +
+    btoa(JSON.stringify(rec)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const qr = qrcode(0, "M");
+  qr.addData(url); qr.make();
+  $("qrBox").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+  $("qrBox").style.display = "block";
+  $("keysNote").textContent = "Scan with your phone camera. It opens this page " +
+    "with your encrypted bundle imported. You still enter your recovery code there, " +
+    "then create a passkey on that device.";
+};
+
+$("reverify").onclick = () => {
+  try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "{}");
+    delete sv.verified; delete sv.code;
+    localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
+  $("xPostUrl").value = "";
+  showPanel("stepVerify"); verifyState();
+  $("xInstructions").textContent = "Re-verifying does not create a new FID. " +
+    "Make a signed proof post for the same or a different X handle, post it, paste the URL.";
+};
+async function signAction(message) {
+  const sig = await A.signerSign(session.signerSeed, A.enc.encode(message));
+  log("signed: " + message);
+  log("sig " + A.hex(sig));
+  return A.hex(sig);
+}
+
+window.addEventListener("message", async e => {
+  if (!ALLOWED_ORIGINS.includes(e.origin)) return;
+  const d = e.data || {};
+  if (d.type === "hs-sign-request") {
+    if (!session) return e.source.postMessage(
+      { type: "hs-sign-result", id: d.id, error: "locked" }, e.origin);
+    if (!(await askConfirm("Sign this action as your Hypersnap signer?\n\n" + d.message)))
+      return e.source.postMessage(
+        { type: "hs-sign-result", id: d.id, error: "denied" }, e.origin);
+    const sig = await signAction(d.message);
+    e.source.postMessage({ type: "hs-sign-result", id: d.id, sig,
+      signerPub: A.hex(session.signerPub), custody: session.custody }, e.origin);
+  }
+});
+log("version " + APP_VERSION);
+log("origin " + location.origin + (ORIGIN_OK ? " (passkey-capable)" : " (NOT passkey-capable)"));
+try {
+  const saved = JSON.parse(localStorage.getItem("hs-x-verify") || "null");
+  if (saved) {
+    $("xHandle").value = saved.handle;
+    if (saved.postText) $("xInstructions").innerHTML =
+      "Your signed proof post for @" + saved.handle +
+      " is ready above the fold in step order. Post it, then paste the post URL below.";
+  }
+} catch (e) {}
+  if (/iPhone|iPad/.test(navigator.userAgent)) $("iosHint").style.display = "block";
+try {
+  if (location.hash.startsWith("#import=")) {
+    const raw = location.hash.slice(8).replace(/-/g, "+").replace(/_/g, "/");
+    const rec = JSON.parse(atob(raw));
+    if (rec.custody && rec.recoverySealed) {
+      save(rec);
+      history.replaceState(null, "", location.pathname);
+      log("bundle imported from QR for FID " + (rec.fid || "pending"));
+      log("unlock with your recovery code below, then create a passkey on this device");
+    }
+  }
+} catch (e) { log("QR import failed: " + e.message); }
+readPendingCast();
+try {
+  const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
+  if (saved && saved.exp > Date.now()) {
+    setSession({ custodyPriv: null,
+      signerSeed: A.unhex(saved.signerSeed), custody: saved.custody,
+      signerPub: A.unhex(saved.signerPub), fid: saved.fid }, "restore");
+    log("session restored, no passkey needed");
+  } else if (saved) localStorage.removeItem("hs-session");
+} catch (e) {}
+
+showStep();
+log(load() ? "bundle found. Unlock to continue." : "no bundle yet. Create a passkey to start.");
+if (!ORIGIN_OK) originGuard();
+if (window.opener) window.opener.postMessage({ type: "hs-auth-ready" }, ALLOWED_ORIGINS[0]);
+</script></body></html>
