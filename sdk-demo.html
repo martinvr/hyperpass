@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hyperpass SDK demo</title>
+<style>body{font-family:monospace;background:#0b0f1e;color:#eef1ff;padding:24px}
+button{background:#ffd23f;border:0;border-radius:10px;padding:14px 20px;font:inherit;font-weight:700;margin:6px 6px 6px 0;cursor:pointer}
+pre{background:#141a30;padding:14px;border-radius:10px;white-space:pre-wrap}</style></head>
+<body><h1>Hyperpass SDK demo</h1>
+<p>Static page, no backend. One script tag.</p>
+<button id="connect">Insert coin (connect)</button>
+<button id="score">Sign score 12340</button>
+<button id="cast">Cast hello</button>
+<pre id="out">not connected</pre>
+<script src="hyperpass.js"></script>
+<script>
+Hyperpass.configure({ origin: location.origin });
+const out = m => document.getElementById("out").textContent =
+  typeof m === "string" ? m : JSON.stringify(m, null, 2);
+document.getElementById("connect").onclick = async () => {
+  try { out(await Hyperpass.connect({ app: "sdk-demo" })); }
+  catch (e) { out("error: " + e.message); }
+};
+document.getElementById("score").onclick = async () => {
+  try { out(await Hyperpass.request({ type: "score.sign", app: "sdk-demo", game: "banny-pac", score: 12340 })); }
+  catch (e) { out("error: " + e.message); }
+};
+document.getElementById("cast").onclick = async () => {
+  try { out(await Hyperpass.request({ type: "cast.publish", app: "sdk-demo", text: "hello from the Hyperpass SDK demo" })); }
+  catch (e) { out("error: " + e.message); }
+};
+</script></body></html>

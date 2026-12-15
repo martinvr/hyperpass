@@ -36,6 +36,28 @@ Live: https://auth.castrater.xyz/index.html
    24-word seed phrase export (standard BIP39/BIP32 m/44'/60'/0'/0/0, imports to the custody address in MetaMask; pre-standard accounts are labeled legacy in the UI)
    and custody private key export for other Hypersnap clients.
 
+## SDK: drop-in script for any app
+
+Any static page, game, or cast wrapper can use Hyperpass identity with
+one script tag. No backend, no keys in the app.
+
+```html
+<script src="https://auth.castrater.xyz/hyperpass.js"></script>
+<script>
+  const id = await Hyperpass.connect({ app: "my-game" });
+  // { fid, custody, displayName, handle, verified }
+  const proof = await Hyperpass.request(
+    { type: "score.sign", app: "my-game", game: "my-game", score: 12340 });
+  await Hyperpass.request(
+    { type: "cast.publish", app: "my-game", text: "new high score" });
+</script>
+```
+
+The popup shows the requesting app, acting FID, and exact action, and
+requires explicit approval. Self-hosting is one line:
+`Hyperpass.configure({ origin: "https://pass.example.com" })`.
+Demo: `sdk-demo.html` on the hosted origin.
+
 ## Architecture
 
 ```

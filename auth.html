@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1350";
+const APP_VERSION = "v2026.12.15-1440";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -155,6 +155,56 @@ function applyPendingCast() {
   } else log("cast from a link: confirm before posting");
 }
 window.addEventListener("hashchange", () => { readPendingCast(); applyPendingCast(); });
+
+let sdkReq = null;
+function readSdkReq() {
+  if (!location.hash.startsWith("#sdk=")) return;
+  try {
+    const raw = location.hash.slice(5).replace(/-/g, "+").replace(/_/g, "/");
+    sdkReq = JSON.parse(atob(raw));
+    history.replaceState(null, "", location.pathname);
+  } catch (e) { sdkReq = null; }
+}
+function sdkReply(result, error) {
+  if (window.opener) window.opener.postMessage(
+    { type: "hyperpass-result", id: sdkReq.id, result, error }, "*");
+  sdkReq = null;
+  setTimeout(() => window.close(), 300);
+}
+async function handleSdkReq() {
+  if (!sdkReq || !session || !session.fid) return;
+  const app = String(sdkReq.app || "an app").slice(0, 64);
+  if (sdkReq.type === "identity.read") {
+    if (!(await askConfirm(app + " wants to sign you in as FID " + session.fid + ".\n\nIt will see your FID, display name, and verified X handle. It cannot cast or sign anything.")))
+      return sdkReply(null, "user rejected");
+    let profile = {};
+    try { profile = (await relay("/api/profile?fid=" + session.fid)).profile || {}; } catch (e) {}
+    return sdkReply({ fid: session.fid, custody: session.custody,
+      displayName: profile.display || null, handle: profile.twitter || null,
+      verified: !!profile.twitter });
+  }
+  if (sdkReq.type === "cast.publish") {
+    const text = String(sdkReq.text || "").slice(0, 320);
+    if (!text) return sdkReply(null, "empty cast");
+    pendingCast = text;
+    $("castText").value = text;
+    showPanel("stepCast");
+    log(app + " requests a cast. Confirm to post.");
+    return; // cast handler replies via hs-cast-done path below
+  }
+  if (sdkReq.type === "score.sign") {
+    const game = String(sdkReq.game || "game").slice(0, 64);
+    const score = Number(sdkReq.score);
+    if (!Number.isFinite(score)) return sdkReply(null, "bad score");
+    if (!(await askConfirm(app + " wants you to sign a score.\n\nGame: " + game + "\nScore: " + score + "\nFID: " + session.fid)))
+      return sdkReply(null, "user rejected");
+    const statement = "hyperpass-score-v1 fid=" + session.fid + " game=" + game + " score=" + score;
+    const sig = A.hex(await A.signerSign(session.signerSeed, A.enc.encode(statement)));
+    return sdkReply({ fid: session.fid, game, score, statement, signature: sig,
+      signerPub: A.hex(session.signerPub) });
+  }
+  return sdkReply(null, "unknown request type");
+}
 function showStep() {
   const stage = !session ? "stepStart"
     : !session.fid ? "stepRegister"
@@ -212,7 +262,7 @@ function setSession(s, how) {
   if (!s) profileDone = false;
   showStep();
   applyPendingCast();
-  if (s && s.fid) refreshProfile();
+  if (s && s.fid) { refreshProfile(); handleSdkReq(); }
 
   $("register").disabled = !(s && !s.fid);
   $("cast").disabled = !(s && s.fid);
@@ -485,7 +535,8 @@ $("cast").onclick = async () => {
         const got = await relay("/api/cast?fid=" + session.fid + "&hash=" + r.hash);
         log('read-back ok: FID ' + got.fid + ' "' + got.text + '"');
         $("castText").value = ""; pendingCast = null;
-        if (window.opener) { window.opener.postMessage({ type: "hs-cast-done", hash: r.hash, text: got.text, fid: got.fid }, "*"); window.close(); }
+        if (sdkReq) sdkReply({ hash: r.hash, text: got.text, fid: got.fid });
+        else if (window.opener) { window.opener.postMessage({ type: "hs-cast-done", hash: r.hash, text: got.text, fid: got.fid }, "*"); window.close(); }
         return;
       } catch (e) { /* not yet */ }
     }
@@ -803,6 +854,7 @@ try {
   }
 } catch (e) { log("QR import failed: " + e.message); }
 readPendingCast();
+readSdkReq();
 try {
   const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
   if (saved && saved.exp > Date.now()) {

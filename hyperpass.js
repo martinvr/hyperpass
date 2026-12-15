@@ -1,0 +1,38 @@
+/* Hyperpass SDK — Sign in with Hypersnap as a script tag.
+   Usage:
+     <script src="https://auth.castrater.xyz/hyperpass.js"></script>
+     const id = await Hyperpass.connect({ app: "my-game" });
+     await Hyperpass.request({ type: "cast.publish", text: "hello" });
+     const proof = await Hyperpass.request({ type: "score.sign", game: "my-game", score: 123 });
+   Self-host: Hyperpass.configure({ origin: "https://pass.example.com" });
+   The app never sees keys. The popup is the trust boundary. */
+(function () {
+  "use strict";
+  let origin = "https://auth.castrater.xyz";
+  let seq = 0;
+  const pending = new Map();
+  window.addEventListener("message", e => {
+    if (e.origin !== origin) return;
+    const d = e.data || {};
+    if (d.type !== "hyperpass-result" || !pending.has(d.id)) return;
+    const { resolve, reject } = pending.get(d.id);
+    pending.delete(d.id);
+    if (d.error) reject(new Error(d.error)); else resolve(d.result);
+  });
+  function request(req) {
+    return new Promise((resolve, reject) => {
+      const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
+      pending.set(id, { resolve, reject });
+      const payload = btoa(JSON.stringify({ ...req, id }))
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const popup = window.open(origin + "/auth.html#sdk=" + payload,
+        "hyperpass", "width=480,height=760");
+      if (!popup) { pending.delete(id); reject(new Error("popup blocked")); }
+    });
+  }
+  window.Hyperpass = {
+    configure(opts) { if (opts && opts.origin) origin = opts.origin.replace(/\/$/, ""); },
+    connect(opts) { return request({ type: "identity.read", app: (opts && opts.app) || location.hostname }); },
+    request,
+  };
+})();
