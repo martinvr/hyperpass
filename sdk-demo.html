@@ -28,15 +28,15 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}</style></head
 <button id="like" class="secondary">Like it</button>
 <button id="recast" class="secondary">Recast it</button>
 <input id="replyText" placeholder="reply text">
-<button id="reply" class="secondary">Reply</button></div>
+<button id="reply" class="secondary">Reply</button>
+<input id="quoteText" placeholder="quote comment">
+<button id="quote" class="secondary">Quote cast</button></div>
 
 <div class="card"><h2>Link (follow)</h2>
 <input id="targetFid" placeholder="target FID" value="4163">
 <button id="follow">Follow</button>
 <button id="unfollow" class="secondary">Unfollow</button></div>
 
-<div class="card"><h2>Score</h2>
-<button id="score">Sign score 12340</button></div>
 
 <pre id="out">not connected</pre>
 <script src="hyperpass.js"></script>
@@ -80,7 +80,7 @@ $("cast").onclick = () => run(async () => {
 });
 $("like").onclick = () => run(() => Hyperpass.request({ type: "reaction.like", app: "sdk-demo",
   targetFid: lastCast.fid, targetHash: lastCast.hash }));
-$("recast").onclick = () => run(() => Hyperpass.request({ type: "reaction.recast", app: "sdk-demo",
+$("recast").onclick = () => run(() => Hyperpass.request({ type: "cast.recast", app: "sdk-demo",
   targetFid: lastCast.fid, targetHash: lastCast.hash }));
 $("reply").onclick = () => run(async () => {
   const r = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo",
@@ -88,11 +88,16 @@ $("reply").onclick = () => run(async () => {
   $("castView").textContent += "\nReply " + r.hash + ": " + r.text;
   return r;
 });
+$("quote").onclick = () => run(async () => {
+  const r = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo",
+    text: $("quoteText").value, quoteFid: lastCast.fid, quoteHash: lastCast.hash });
+  $("castView").textContent += "\nQuote " + r.hash + ": " + r.text;
+  return r;
+});
 $("follow").onclick = () => run(() => Hyperpass.request({ type: "link.follow", app: "sdk-demo",
   targetFid: Number($("targetFid").value) }));
 $("unfollow").onclick = () => run(() => Hyperpass.request({ type: "link.unfollow", app: "sdk-demo",
   targetFid: Number($("targetFid").value) }));
-$("score").onclick = () => run(() => Hyperpass.request({ type: "score.sign", app: "sdk-demo",
   game: "banny-pac", score: 12340 }));
 renderSession();
 </script></body></html>

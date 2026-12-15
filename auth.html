@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1500";
+const APP_VERSION = "v2026.12.15-1510";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -188,8 +188,12 @@ async function handleSdkReq() {
     const text = String(sdkReq.text || "").slice(0, 320);
     if (!text) return sdkReply(null, "empty cast");
     pendingCast = text;
-    pendingParent = sdkReq.parentFid && sdkReq.parentHash
-      ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : null;
+    pendingParent = {
+      ...(sdkReq.parentFid && sdkReq.parentHash
+        ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
+      ...(sdkReq.quoteFid && sdkReq.quoteHash
+        ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}),
+    };
     $("castText").value = text;
     showPanel("stepCast");
     log(app + " requests a cast. Confirm to post.");
@@ -234,16 +238,16 @@ async function handleSdkReq() {
     const profile = (await relay("/api/profile?fid=" + session.fid)).profile || {};
     return sdkReply({ fid: session.fid, profile });
   }
-  if (sdkReq.type === "reaction.like" || sdkReq.type === "reaction.recast" ||
+  if (sdkReq.type === "reaction.like" || sdkReq.type === "cast.recast" ||
       sdkReq.type === "reaction.remove") {
     const verb = sdkReq.type === "reaction.like" ? "like"
-      : sdkReq.type === "reaction.recast" ? "recast" : "remove your reaction from";
+      : sdkReq.type === "cast.recast" ? "recast" : "remove your reaction from";
     if (!(await askConfirm(app + " wants you to " + verb + " a cast as FID " + session.fid + ".")))
       return sdkReply(null, "user rejected");
     return sdkReply(await submitSdk(await H.buildReaction({
       signerSeed: session.signerSeed, signerPub: session.signerPub,
       fid: BigInt(session.fid),
-      reactionType: sdkReq.type === "reaction.recast" ? 2 : 1,
+      reactionType: sdkReq.type === "cast.recast" ? 2 : 1,
       targetFid: BigInt(sdkReq.targetFid), targetHash: sdkReq.targetHash,
       remove: sdkReq.type === "reaction.remove" })));
   }

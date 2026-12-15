@@ -62,8 +62,10 @@ SDK v1.0 methods, all consent-gated in the popup except public reads:
 `identity.read`, `profile.read` (no popup), `profile.update`
 (display name, bio, pfp URL, url, location, github, banner; username
 is not settable), `cast.publish` (optional parentFid/parentHash for
-replies), `cast.remove`, `reaction.like`, `reaction.recast`,
-`reaction.remove`, `link.follow`, `link.unfollow`, `score.sign`.
+replies, quoteFid/quoteHash for quote casts), `cast.recast`,
+`cast.remove`, `reaction.like`, `reaction.remove`, `link.follow`,
+`link.unfollow`. `score.sign` exists in the popup but is not part of
+v1.0; it waits for Snap Compute leaderboards.
 
 ## Architecture
 
