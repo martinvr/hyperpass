@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1320";
+const APP_VERSION = "v2026.12.15-1330";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -658,7 +658,9 @@ $("newRecovery").onclick = async () => {
   save(rec); uploadBundle(rec);
   $("codeOut").textContent = code;
   $("recovery").style.display = "block";
+  showPanel("stepKeys");
   $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again.";
+  $("recovery").scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
 $("exportKeys").onclick = async () => {
@@ -672,7 +674,9 @@ $("exportKeys").onclick = async () => {
     "Custody address: " + session.custody + "\n" +
     "Custody private key: 0x" + A.hex(session.custodyPriv) + "\n" +
     "Signer public key: " + A.hex(session.signerPub);
+  showPanel("stepKeys");
   $("keysOut").style.display = "block";
+  $("keysOut").scrollIntoView({ behavior: "smooth", block: "center" });
   $("keysNote").textContent = "Write the seed phrase down offline. It encodes your " +
     "custody key directly, so a client importing it as raw entropy recovers this FID. " +
     "Standard wallet derivation gives a different account, use the private key there. " +
