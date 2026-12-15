@@ -7,11 +7,13 @@ button.secondary{background:#1a2242;color:#eef1ff}
 input,textarea{width:100%;box-sizing:border-box;padding:10px;margin:4px 0;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:8px;font:inherit}
 pre{background:#141a30;padding:14px;border-radius:10px;white-space:pre-wrap}
 .card{background:#111830;border-radius:12px;padding:16px;margin:14px 0}
-img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}</style></head>
+img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
+.feed-cast{border-left:3px solid #ffd23f;padding:8px 12px;margin:10px 0;background:#141a30;border-radius:0 8px 8px 0}
+.feed-cast .meta{color:#8b93b8;font-size:12px}
+.feed-cast .nested{border-left:3px solid #2a3460;padding:6px 10px;margin:6px 0;color:#c6cbf0}</style></head>
 <body><h1>Hyperpass SDK demo</h1>
 <p>Static page, no backend. One script tag.</p>
-<button id="connect">Insert coin (connect)</button>
-<button id="disconnect" class="secondary">Disconnect</button>
+<button id="connect">Connect</button>
 
 <div class="card"><h2>Profile</h2>
 <div id="profileView">not connected</div>
@@ -21,22 +23,23 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}</style></head
 <input id="url" placeholder="url">
 <button id="saveProfile">Update profile</button></div>
 
-<div class="card"><h2>Cast</h2>
+<div class="card"><h2>Messages</h2>
 <textarea id="castText" rows="3" placeholder="Say something on Hypersnap..."></textarea>
 <button id="cast">Post cast</button>
-<div id="castView"></div>
-<button id="like" class="secondary">Like it</button>
-<button id="recast" class="secondary">Recast it</button>
-<input id="replyText" placeholder="reply text">
+<div id="feed"></div>
+<div id="actions" style="display:none">
+<button id="like" class="secondary">Like</button>
+<button id="recast" class="secondary">Recast</button>
+<input id="replyText" placeholder="reply...">
 <button id="reply" class="secondary">Reply</button>
-<input id="quoteText" placeholder="quote comment">
-<button id="quote" class="secondary">Quote cast</button></div>
+<input id="quoteText" placeholder="quote comment...">
+<button id="quote" class="secondary">Quote</button>
+</div></div>
 
 <div class="card"><h2>Link (follow)</h2>
 <input id="targetFid" placeholder="target FID" value="4163">
 <button id="follow">Follow</button>
 <button id="unfollow" class="secondary">Unfollow</button></div>
-
 
 <pre id="out">not connected</pre>
 <script src="hyperpass.js"></script>
@@ -48,9 +51,10 @@ let lastCast = null;
 async function run(fn) { try { out(await fn()); } catch (e) { out("error: " + e.message); } }
 function renderSession() {
   const s = Hyperpass.session();
-  $("connect").textContent = s ? "Connected as FID " + s.fid + (s.handle ? " (@" + s.handle + ")" : "")
-                               : "Insert coin (connect)";
-  if (s) { out(s); loadProfile(); }
+  $("connect").textContent = s
+    ? "Disconnect FID " + s.fid + (s.handle ? " (@" + s.handle + ")" : "")
+    : "Connect";
+  if (s) loadProfile();
 }
 async function loadProfile() {
   const s = Hyperpass.session(); if (!s) return;
@@ -65,8 +69,20 @@ async function loadProfile() {
   $("displayName").value = p.display || ""; $("bio").value = p.bio || "";
   $("pfp").value = p.pfp || ""; $("url").value = p.url || "";
 }
-$("connect").onclick = () => run(async () => { const id = await Hyperpass.connect({ app: "sdk-demo" }); renderSession(); return id; });
-$("disconnect").onclick = () => { Hyperpass.disconnect(); renderSession(); out("disconnected"); };
+function showInFeed(cast, label) {
+  const s = Hyperpass.session();
+  $("feed").innerHTML =
+    '<div class="feed-cast"><div class="meta">' + label + " · FID " + cast.fid +
+    " · " + cast.hash.slice(0, 10) + "…</div><div>" + cast.text + "</div>" +
+    (cast.nested ? '<div class="nested">' + cast.nested + "</div>" : "") + "</div>" +
+    $("feed").innerHTML;
+  $("actions").style.display = "block";
+}
+$("connect").onclick = () => run(async () => {
+  if (Hyperpass.session()) { Hyperpass.disconnect(); renderSession(); return "disconnected"; }
+  const id = await Hyperpass.connect({ app: "sdk-demo" });
+  renderSession(); return id;
+});
 $("saveProfile").onclick = () => run(async () => {
   const r = await Hyperpass.request({ type: "profile.update", app: "sdk-demo",
     displayName: $("displayName").value, bio: $("bio").value,
@@ -75,7 +91,8 @@ $("saveProfile").onclick = () => run(async () => {
 });
 $("cast").onclick = () => run(async () => {
   lastCast = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo", text: $("castText").value });
-  $("castView").textContent = "Cast " + lastCast.hash + ": " + lastCast.text;
+  $("castText").value = "";
+  showInFeed(lastCast, "cast");
   return lastCast;
 });
 $("like").onclick = () => run(() => Hyperpass.request({ type: "reaction.like", app: "sdk-demo",
@@ -85,13 +102,15 @@ $("recast").onclick = () => run(() => Hyperpass.request({ type: "cast.recast", a
 $("reply").onclick = () => run(async () => {
   const r = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo",
     text: $("replyText").value, parentFid: lastCast.fid, parentHash: lastCast.hash });
-  $("castView").textContent += "\nReply " + r.hash + ": " + r.text;
+  $("replyText").value = "";
+  showInFeed({ ...r, nested: "replying to: " + lastCast.text }, "reply");
   return r;
 });
 $("quote").onclick = () => run(async () => {
   const r = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo",
     text: $("quoteText").value, quoteFid: lastCast.fid, quoteHash: lastCast.hash });
-  $("castView").textContent += "\nQuote " + r.hash + ": " + r.text;
+  $("quoteText").value = "";
+  showInFeed({ ...r, nested: "quoting: " + lastCast.text }, "quote");
   return r;
 });
 $("follow").onclick = () => run(() => Hyperpass.request({ type: "link.follow", app: "sdk-demo",
