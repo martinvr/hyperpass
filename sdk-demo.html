@@ -7,6 +7,7 @@ pre{background:#141a30;padding:14px;border-radius:10px;white-space:pre-wrap}</st
 <body><h1>Hyperpass SDK demo</h1>
 <p>Static page, no backend. One script tag.</p>
 <button id="connect">Insert coin (connect)</button>
+<button id="disconnect">Disconnect</button>
 <button id="score">Sign score 12340</button>
 <button id="cast">Cast hello</button>
 <pre id="out">not connected</pre>
@@ -15,10 +16,21 @@ pre{background:#141a30;padding:14px;border-radius:10px;white-space:pre-wrap}</st
 Hyperpass.configure({ origin: location.origin });
 const out = m => document.getElementById("out").textContent =
   typeof m === "string" ? m : JSON.stringify(m, null, 2);
+function renderSession() {
+  const s = Hyperpass.session();
+  document.getElementById("connect").textContent = s
+    ? "Connected as FID " + s.fid + (s.handle ? " (@" + s.handle + ")" : "")
+    : "Insert coin (connect)";
+  if (s) out(s);
+}
 document.getElementById("connect").onclick = async () => {
-  try { out(await Hyperpass.connect({ app: "sdk-demo" })); }
+  try { out(await Hyperpass.connect({ app: "sdk-demo" })); renderSession(); }
   catch (e) { out("error: " + e.message); }
 };
+document.getElementById("disconnect").onclick = () => {
+  Hyperpass.disconnect(); renderSession(); out("disconnected");
+};
+renderSession();
 document.getElementById("score").onclick = async () => {
   try { out(await Hyperpass.request({ type: "score.sign", app: "sdk-demo", game: "banny-pac", score: 12340 })); }
   catch (e) { out("error: " + e.message); }

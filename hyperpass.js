@@ -30,9 +30,23 @@
       if (!popup) { pending.delete(id); reject(new Error("popup blocked")); }
     });
   }
+  const SESSION_KEY = "hyperpass-session";
   window.Hyperpass = {
     configure(opts) { if (opts && opts.origin) origin = opts.origin.replace(/\/$/, ""); },
-    connect(opts) { return request({ type: "identity.read", app: (opts && opts.app) || location.hostname }); },
+    session() {
+      try {
+        const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+        return s && s.origin === origin ? s.identity : null;
+      } catch (e) { return null; }
+    },
+    disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} },
+    async connect(opts) {
+      const identity = await request({ type: "identity.read",
+        app: (opts && opts.app) || location.hostname });
+      try { localStorage.setItem(SESSION_KEY,
+        JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
+      return identity;
+    },
     request,
   };
 })();
