@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1510";
+const APP_VERSION = "v2026.12.15-1520";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -223,7 +223,7 @@ async function handleSdkReq() {
   if (sdkReq.type === "profile.update") {
     const fields = [[1,"pfp",sdkReq.pfp],[2,"display name",sdkReq.displayName],
       [3,"bio",sdkReq.bio],[5,"url",sdkReq.url],[7,"location",sdkReq.location],
-      [9,"github",sdkReq.github],[10,"banner",sdkReq.banner]]
+      [10,"banner",sdkReq.banner]]
       .filter(f => typeof f[2] === "string" && f[2].length);
     if (!fields.length) return sdkReply(null, "no profile fields");
     if (!(await askConfirm(app + " wants to update your profile as FID " + session.fid + ".\n\n" +

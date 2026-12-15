@@ -60,8 +60,9 @@ Demo: `sdk-demo.html` on the hosted origin.
 
 SDK v1.0 methods, all consent-gated in the popup except public reads:
 `identity.read`, `profile.read` (no popup), `profile.update`
-(display name, bio, pfp URL, url, location, github, banner; username
-is not settable), `cast.publish` (optional parentFid/parentHash for
+(display name, bio, pfp URL, url, location, banner; username,
+twitter, and github are claim fields owned by verification flows,
+not plain profile edits), `cast.publish` (optional parentFid/parentHash for
 replies, quoteFid/quoteHash for quote casts), `cast.recast`,
 `cast.remove`, `reaction.like`, `reaction.remove`, `link.follow`,
 `link.unfollow`. `score.sign` exists in the popup but is not part of
