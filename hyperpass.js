@@ -253,7 +253,17 @@
             frontier = next;
           }
           list.innerHTML = casts.length ? "" : "<p>No comments yet.</p>";
-          const sorted = casts.slice().sort((a, b) => a.timestamp - b.timestamp);
+          const byHash = new Map(casts.map(c => [c.hash, c]));
+          const kids = new Map();
+          for (const c of casts) {
+            const key = c.parentHash && byHash.has(c.parentHash) ? c.parentHash : "root";
+            if (!kids.has(key)) kids.set(key, []);
+            kids.get(key).push(c);
+          }
+          for (const arr of kids.values()) arr.sort((a, b) => a.timestamp - b.timestamp);
+          const sorted = [];
+          const walk = key => { for (const c of kids.get(key) || []) { sorted.push(c); walk(c.hash); } };
+          walk("root");
           for (const c of sorted) {
             const d = document.createElement("div");
             const depthOf = cast => {
