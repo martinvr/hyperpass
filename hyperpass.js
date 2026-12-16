@@ -41,7 +41,13 @@
       pending.set(id, { resolve, reject });
       const popup = window.open(origin + "/auth.html#sdk=" + payloadFor(req, id),
         "hyperpass", "width=480,height=760");
-      if (!popup) { pending.delete(id); reject(new Error("popup blocked")); }
+      if (!popup) { pending.delete(id); reject(new Error("popup blocked")); return; }
+      const watch = setInterval(() => {
+        if (popup.closed && pending.has(id)) {
+          clearInterval(watch); pending.delete(id);
+          reject(new Error("cancelled"));
+        }
+      }, 500);
     });
   }
   function iframeRequest(req) {
