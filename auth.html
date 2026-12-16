@@ -22,7 +22,7 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <h1 id="authHeadline">New <span>Hypersnap</span> account</h1>
 <p id="authIntro">This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.</p>
 
-<p id="statusLine" style="background:#141a30;border-radius:10px;padding:10px 14px;color:#ffd23f"></p>
+<p id="statusLine" style="background:var(--hp-surface,#141a30);border-radius:10px;padding:10px 14px;color:var(--hp-fg,#ffd23f)"></p>
 <div id="stepStart">
 <p id="startTitle"><b>Step 1 of 4: your passkey</b> (one time)</p>
 <button id="unlock">Continue with passkey</button>
@@ -119,7 +119,7 @@ The passphrase is never sent to the server.</p>
 <p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code. It is the only other way
 into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
-<div id="confirmBox" style="display:none;background:#141a30;border:2px solid #ffd23f;border-radius:10px;padding:14px;margin:12px 0">
+<div id="confirmBox" style="display:none;background:var(--hp-surface,#141a30);color:var(--hp-fg,#eef1ff);border:2px solid var(--hp-border,#ffd23f);border-radius:10px;padding:14px;margin:12px 0">
 <p id="confirmText" style="white-space:pre-wrap"></p>
 <div id="confirmScopes"></div>
 <button id="confirmYes">Yes, do it</button>
@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1245";
+const APP_VERSION = "v2026.12.16-1255";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -179,15 +179,23 @@ window.addEventListener("hashchange", () => { readPendingCast(); applyPendingCas
 let sdkReq = null;
 function applyTheme(t) {
   if (!t) return;
+  const r = document.documentElement.style;
+  if (t.bg) r.setProperty("--hp-bg", t.bg);
+  if (t.onBg) r.setProperty("--hp-on-bg", t.onBg);
+  if (t.fg) r.setProperty("--hp-fg", t.fg);
+  if (t.surface) r.setProperty("--hp-surface", t.surface);
+  if (t.border) r.setProperty("--hp-border", t.border);
   if (t.surface) document.body.style.background = t.surface;
   if (t.fg) document.body.style.color = t.fg;
   if (t.font) document.body.style.fontFamily = t.font;
   const st = document.createElement("style");
   st.textContent =
-    (t.bg ? "button{background:" + t.bg + ";color:#fff}" : "") +
-    (t.surface ? ".card,section{background:" + t.surface + "}" : "") +
-    (t.radius ? "button,input{border-radius:" + t.radius + "}" : "") +
-    (t.border ? "button.secondary{border-color:" + t.border + "}" : "");
+    "p{color:inherit;opacity:.82}" +
+    (t.bg ? "button{background:" + t.bg + ";color:" + (t.onBg || "#fff") + "}" : "") +
+    (t.surface ? "button.secondary,input,textarea,#log{background:" + t.surface + ";color:" + (t.fg || "inherit") + "}" : "") +
+    (t.border ? "button.secondary,input,textarea,#log{border-color:" + t.border + "}" : "") +
+    (t.radius ? "button,input,textarea{border-radius:" + t.radius + "}" : "") +
+    "summary{color:inherit!important}";
   document.head.appendChild(st);
 }
 function readSdkReq() {
@@ -209,18 +217,7 @@ function readSdkReq() {
   try {
     const raw = location.hash.slice(5).replace(/-/g, "+").replace(/_/g, "/");
     sdkReq = JSON.parse(atob(raw));
-    if (sdkReq.theme) {
-      const t = sdkReq.theme, r = document.documentElement.style;
-      if (t.surface) document.body.style.background = t.surface;
-      if (t.fg) document.body.style.color = t.fg;
-      if (t.font) document.body.style.fontFamily = t.font;
-      const st = document.createElement("style");
-      st.textContent =
-        (t.bg ? "button{background:" + t.bg + ";color:" + (t.fg || "#fff") + "}" : "") +
-        (t.radius ? "button,input{border-radius:" + t.radius + "}" : "") +
-        (t.border ? "button.secondary{border-color:" + t.border + "}" : "");
-      document.head.appendChild(st);
-    }
+    if (sdkReq.theme) applyTheme(sdkReq.theme);
     history.replaceState(null, "", location.pathname);
   } catch (e) { sdkReq = null; }
   if (sdkReq) {
@@ -285,8 +282,8 @@ function askScopeConsent(app, scopes, labels) {
     const checks = scopes.map(scope => {
       const row = document.createElement("label");
       row.style.cssText = "display:flex;gap:10px;align-items:center;" +
-        "padding:10px 12px;margin:8px 0;background:#0b0e1a;" +
-        "border:2px solid #2a3460;border-radius:10px;cursor:pointer";
+        "padding:10px 12px;margin:8px 0;background:var(--hp-surface,#0b0e1a);" +
+        "color:var(--hp-fg,#eef1ff);border:2px solid var(--hp-border,#2a3460);border-radius:10px;cursor:pointer";
       const cb = document.createElement("input");
       cb.type = "checkbox"; cb.checked = true;
       cb.style.cssText = "width:20px;height:20px;flex:none;accent-color:#ffd23f";

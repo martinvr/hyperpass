@@ -131,7 +131,8 @@ to a consent popup. Errors reject with an Error.
 | `link.unfollow` | `targetFid` | `{ hash, fid }` |
 
 Theming: SDK elements inherit host font and colors via CSS variables
-`--hyperpass-bg`, `--hyperpass-fg`, `--hyperpass-surface`,
+`--hyperpass-bg`, `--hyperpass-on-bg` (text on `--hyperpass-bg` buttons),
+`--hyperpass-fg` (text on `--hyperpass-surface`), `--hyperpass-surface`,
 `--hyperpass-border`, `--hyperpass-radius`, `--hyperpass-font`.
 Set them on `:root` or the mount element. The popup reads the same variables from the host page and themes itself.
 Headless: skip bar()/comments(), render your own UI from
