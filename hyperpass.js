@@ -216,12 +216,20 @@
             d.style.cssText = "padding:8px 0;border-bottom:1px solid var(--hyperpass-border,#ddd)" +
               (isReply ? ";margin-left:24px" : "");
             const who = document.createElement("b"); who.textContent = "FID " + c.fid;
+            const avatar = document.createElement("img");
+            avatar.style.cssText = "width:28px;height:28px;border-radius:50%;vertical-align:middle;margin-right:8px;object-fit:cover";
+            avatar.alt = "";
+            window.Hyperpass.request({ type: "profile.read", fid: c.fid }).then(pr => {
+              const prof = (pr && pr.profile) || {};
+              if (prof.pfp) avatar.src = prof.pfp;
+              if (prof.display) who.textContent = prof.display;
+            }).catch(() => {});
             const when = document.createElement("span");
             when.style.cssText = "opacity:.6;font-size:.85em;margin-left:8px";
             when.textContent = new Date((c.timestamp + 1609459200) * 1000).toLocaleString();
             const txt = document.createElement("div");
             txt.textContent = c.text.replace(/https?:\/\/\S+/g, "[external link]");
-            d.append(who, when, txt); list.appendChild(d);
+            d.append(avatar, who, when, txt); list.appendChild(d);
           }
         };
         host.append(list, box, post);
