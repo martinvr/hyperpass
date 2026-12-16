@@ -135,7 +135,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1305";
+const APP_VERSION = "v2026.12.16-1310";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -970,6 +970,8 @@ function mineInWorker(custody, anchorHash, bits) {
 }
 $("register").onclick = async () => {
   if (!session || session.fid) return;
+  if (!(await requireCustody())) return;
+  showStep();
   if (!(await askConfirm("Register a real Hypersnap FID for custody " + session.custody +
       "?\n\nOne FID per custody address, no rotation in the current release. " +
       "This is the identity your passkey bundle controls."))) return;
