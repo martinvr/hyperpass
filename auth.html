@@ -91,8 +91,8 @@ no server record, anyone can re-check it.</p>
 <p><b>Account</b></p>
 <p id="xStatus">X: checking…</p>
 <button id="reverify" class="secondary">Re-verify X account</button>
-<p><b>Permissions</b></p>
-<div id="signerList">Loading signers…</div>
+<details><summary><b>Permissions</b> <span id="signerCount"></span></summary>
+<div id="signerList">Loading signers…</div></details>
 <p><b>Security</b></p>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1225";
+const APP_VERSION = "v2026.12.16-1230";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1090,6 +1090,7 @@ async function loadSigners() {
     const now = Math.floor(Date.now()/1000);
     const live = (r.signers||[]).filter(x => !x.expiresAt || x.expiresAt > now);
     el.innerHTML = live.length ? "" : "No active app signers.";
+    $("signerCount").textContent = live.length ? "(" + live.length + " active)" : "";
     const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow people",6:"unfollow people",11:"edit profile",12:"verify accounts"};
     const mine = session.signerPub ? A.hex(session.signerPub) : "";
     if (live.length > 1) {
