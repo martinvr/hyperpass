@@ -226,8 +226,14 @@ class Handler(SimpleHTTPRequestHandler):
                 digest = hashlib.sha256(rec_json.encode()).hexdigest()
                 statement = ("hyperpass-bundle-v1 cid=" + cid +
                              " sha256=" + digest).encode()
-                assert ed25519_verify(bytes.fromhex(rec["signerPub"]),
-                                      statement, sig)
+                ok = ed25519_verify(bytes.fromhex(rec["signerPub"]), statement, sig)
+                if not ok and rec.get("fid"):
+                    signers = stub.GetSignersByFid(
+                        rr.SignersByFidRequest(fid=int(rec["fid"])), timeout=15).signers
+                    broad = {1,2,3,4,5,6,11,12}
+                    ok = any(broad.issubset(set(s.scopes)) and
+                             ed25519_verify(s.key, statement, sig) for s in signers)
+                assert ok
             except Exception:
                 return self.send_json(403, {"error": "bundle write not authorized"})
             with lock:

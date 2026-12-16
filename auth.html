@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1265";
+const APP_VERSION = "v2026.12.16-1285";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -276,7 +276,7 @@ function askScopeConsent(app, scopes, labels) {
       app + " sees your FID, name, and verified X handle." +
       (scopes.length
         ? "\n\n" + app + " is requesting permission to do the following" +
-          " from this device and browser for 30 days, without asking" +
+          " from this device and browser, without asking" +
           " again. Turn any of it off. If you give it less authority," +
           " some of its capabilities may not work as expected." +
           "\n\nNext, your passkey authorizes this device and browser." +
@@ -296,6 +296,23 @@ function askScopeConsent(app, scopes, labels) {
       box.appendChild(row);
       return { scope, cb };
     });
+    let chosenDays = 30;
+    if (scopes.length) {
+      const dur = document.createElement("div");
+      dur.innerHTML = "<p><b>For how long?</b></p>";
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;margin:8px 0";
+      for (const days of [1, 7, 30]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = days === 1 ? "1 day" : days + " days";
+        b.className = days === chosenDays ? "" : "secondary";
+        b.style.cssText = "flex:1;width:auto;margin:0;padding:10px";
+        b.onclick = () => { chosenDays = days;
+          [...row.children].forEach(x => x.className = "secondary"); b.className = ""; };
+        row.appendChild(b);
+      }
+      dur.appendChild(row); box.appendChild(dur);
+    }
     const yes = $("confirmYes"), no = $("confirmNo");
     const sync = () => {
       const n = checks.filter(c => c.cb.checked).length;
@@ -314,7 +331,7 @@ function askScopeConsent(app, scopes, labels) {
       box.innerHTML = ""; yes.textContent = "Yes, do it";
       resolve(value);
     };
-    yes.onclick = () => done(checks.filter(c => c.cb.checked).map(c => c.scope));
+    yes.onclick = () => done({ scopes: checks.filter(c => c.cb.checked).map(c => c.scope), days: chosenDays });
     no.onclick = () => done(null);
   });
 }
@@ -346,7 +363,7 @@ async function handleSdkReqInner() {
     let cachedSigner = null;
     try { cachedSigner = JSON.parse(localStorage.getItem(cacheKey) || "null"); } catch (e) {}
     let cachedLive = false;
-    if (cachedSigner && cachedSigner.exp > Date.now() + 86400000) {
+    if (cachedSigner && cachedSigner.exp > Date.now() + 300000) {
       try {
         const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
         cachedLive = live.some(x => x.key === cachedSigner.pub &&
@@ -362,20 +379,22 @@ async function handleSdkReqInner() {
     // revoked. Revocation must not silently resurrect permission from
     // cached grants on another device.
     let chosen = scopes;
+    let chosenDays = 30;
     const needsConsent = !sdkGranted(app, "identity.read") ||
       scopes.some(scope => !sdkGranted(app, scope)) ||
       (scopes.length > 0 && !cachedLive);
     if (needsConsent) {
       if (SDK_IFRAME) return sdkReply(null, "consent-required");
-      chosen = await askScopeConsent(app, scopes, LABEL);
-      if (chosen === null) return sdkReply(null, "user rejected");
+      const consent = await askScopeConsent(app, scopes, LABEL);
+      if (consent === null) return sdkReply(null, "user rejected");
+      chosen = consent.scopes; chosenDays = consent.days;
     }
     try {
       const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
       grants[sdkGrantKey(app, "identity.read")] =
-        Date.now() + 30 * 24 * 3600 * 1000;
+        Date.now() + chosenDays * 24 * 3600 * 1000;
       for (const scope of chosen)
-        grants[sdkGrantKey(app, scope)] = Date.now() + 30 * 24 * 3600 * 1000;
+        grants[sdkGrantKey(app, scope)] = Date.now() + chosenDays * 24 * 3600 * 1000;
       localStorage.setItem("hp-grants", JSON.stringify(grants));
     } catch (e) {}
     let profile = {};
@@ -403,7 +422,7 @@ async function handleSdkReqInner() {
       log("issuing app signer for " + app + " scopes " + chosenTypes.join(","));
       try { await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
         signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
-        scopes: chosenTypes, ttl: 30 * 86400, nonce })).message); }
+        scopes: chosenTypes, ttl: chosenDays * 86400, nonce })).message); }
       catch (e) {
         if (String(e.message).includes("rate_limit")) {
           $("statusLine").textContent = "Too many new app permissions in a minute. Wait 60 seconds and connect again.";
@@ -412,7 +431,7 @@ async function handleSdkReqInner() {
         throw e;
       }
       appSigner = { seed: A.hex(seed), pub: A.hex(pub), scopes: chosen,
-        exp: Date.now() + 30 * 24 * 3600 * 1000 };
+        exp: Date.now() + chosenDays * 24 * 3600 * 1000 };
       try { localStorage.setItem(chosenKey, JSON.stringify(appSigner)); } catch (e) {}
     }
     return sdkReply({ fid: session.fid, custody: session.custody,
@@ -649,12 +668,53 @@ async function prfOutput(credentialId) {
   return { credentialId: A.b64(new Uint8Array(cred.rawId)),
            prf: out ? new Uint8Array(out) : null };
 }
-async function bundleFromKeys(custodyPriv, signerSeed, entropy) {
+async function bundleFromKeys(custodyPriv, entropy) {
   const custody = A.custodyAddress(custodyPriv);
-  const { pub } = await A.signerKeys(signerSeed);
-  const j = { custodyPriv: A.hex(custodyPriv), signerSeed: A.hex(signerSeed) };
+  const j = { v: 2, custodyPriv: A.hex(custodyPriv) };
   if (entropy) j.entropy = A.hex(entropy);
-  return { custody, signerPub: pub, plain: A.enc.encode(JSON.stringify(j)) };
+  return { custody, plain: A.enc.encode(JSON.stringify(j)) };
+}
+const DEVICE_SCOPES = [1,2,3,4,5,6,11,12];
+function deviceSignerKey(custody) { return "hp-device-signer:" + custody; }
+async function ensureDeviceSigner(s) {
+  if (!s || !s.custodyPriv) return s;
+  const key = deviceSignerKey(s.custody);
+  let local = null;
+  try { local = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) {}
+  if (!local || !local.seed || !local.pub) {
+    const seed = A.rand(32), kp = await A.signerKeys(seed);
+    local = { seed: A.hex(seed), pub: A.hex(kp.pub), exp: 0,
+      created: new Date().toISOString(), label: navigator.userAgent.slice(0, 80) };
+    try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+  }
+  const legacySeed = s.signerSeed, legacyPub = s.signerPub;
+  s.signerSeed = A.unhex(local.seed); s.signerPub = A.unhex(local.pub);
+  if (!s.fid) return s;
+  try {
+    const live = (await relay("/api/signers?fid=" + s.fid)).signers || [];
+    const mine = live.find(x => x.key === local.pub);
+    if (mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now() + 86400000)) {
+      local.exp = mine.expiresAt ? mine.expiresAt * 1000 : 0;
+      try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+      log("device signer active " + local.pub.slice(0,10) + "…");
+      return s;
+    }
+    log("minting device signer for this device and browser…");
+    await submit((await H.buildKeyAdd({ custodyPriv: s.custodyPriv,
+      signerSeed: s.signerSeed, signerPub: s.signerPub, fid: BigInt(s.fid),
+      scopes: DEVICE_SCOPES, ttl: 30 * 86400,
+      nonce: Math.floor(Date.now() / 1000) })).message);
+    local.exp = Date.now() + 30 * 86400000;
+    try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+    log("device signer minted " + local.pub.slice(0,10) + "…");
+  } catch (e) {
+    log("device signer deferred: " + e.message);
+    if (legacySeed && legacyPub && A.hex(legacyPub) !== local.pub) {
+      s.signerSeed = legacySeed; s.signerPub = legacyPub;
+      log("using legacy shared signer until device signer can be minted");
+    }
+  }
+  return s;
 }
 async function hmacSha512(key, data) {
   const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
@@ -691,9 +751,13 @@ async function custodyFromEntropy(entropy) {
 }
 async function sessionFromBundle(plain, meta) {
   const j = JSON.parse(A.dec.decode(plain));
-  return { custodyPriv: A.unhex(j.custodyPriv), signerSeed: A.unhex(j.signerSeed),
+  const s = { custodyPriv: A.unhex(j.custodyPriv),
+           signerSeed: j.signerSeed ? A.unhex(j.signerSeed) : null,
            entropy: j.entropy ? A.unhex(j.entropy) : null,
-           custody: meta.custody, signerPub: A.unhex(meta.signerPub), fid: meta.fid || null };
+           custody: meta.custody,
+           signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
+           fid: meta.fid || null, legacyBundle: !!j.signerSeed };
+  return ensureDeviceSigner(s);
 }
 
 $("create").onclick = async () => {
@@ -716,11 +780,11 @@ $("create").onclick = async () => {
     const { prf } = await prfOutput(credentialId);
     const entropy = A.rand(32);
     const custodyPriv = await custodyFromEntropy(entropy);
-    const signerSeed = new Uint8Array(await crypto.subtle.digest("SHA-256",
-      A.concat(A.enc.encode("hypersnap-signer-v1:"), custodyPriv)));
-    const { custody, signerPub, plain } = await bundleFromKeys(custodyPriv, signerSeed, entropy);
+    const { custody, plain } = await bundleFromKeys(custodyPriv, entropy);
+    const device = await ensureDeviceSigner({ custodyPriv, entropy, custody, fid: null });
+    const signerSeed = device.signerSeed, signerPub = device.signerPub;
     const salt = A.rand(16), code = A.recoveryCode();
-    const rec = { v: 1, credentialId, salt: A.b64(salt), custody,
+    const rec = { v: 2, credentialId, salt: A.b64(salt), custody,
                   signerPub: A.hex(signerPub), fid: null,
                   created: new Date().toISOString(), prfSealed: null,
                   recoverySealed: null, passphraseSealed: null };
@@ -774,7 +838,15 @@ async function unlockWithPasskey() {
     }
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
-    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "passkey");
+    const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
+    if (unlocked.legacyBundle) {
+      const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy);
+      rec.v = 2;
+      rec.prfSealed = await A.seal(key, v2.plain, "custody:" + rec.custody);
+      save(rec);
+      log("bundle migrated to v2 custody-only; legacy shared signer still active until revoked in Settings");
+    }
+    setSession(unlocked, "passkey");
     uploadBundle(rec); // keep relay copy current so incognito discovery works
     return true;
   } catch (e) {
@@ -801,7 +873,7 @@ async function sealWithPassphrase(passphrase) {
   if (!passphrase || passphrase.length < 12)
     throw new Error("passphrase needs 12+ characters");
   const rec = load();
-  const { plain } = await bundleFromKeys(session.custodyPriv, session.signerSeed, session.entropy);
+  const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
   const key = await A.aesKeyFromPassphrase(passphrase, A.unb64(rec.salt));
   rec.passphraseSealed = await A.seal(key, plain, "custody:" + rec.custody);
   save(rec);
@@ -927,7 +999,8 @@ $("register").onclick = async () => {
     const rec = load(); if (rec) { rec.fid = fid; save(rec); await uploadBundle(rec); }
     log("adding signer via gasless KEY_ADD...");
     const ka = await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
-      signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid) });
+      signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
+      scopes: DEVICE_SCOPES, ttl: 30 * 86400, nonce: Math.floor(Date.now() / 1000) });
     await submit(ka.message);
     let active = false;
     for (let i = 0; i < 90 && !active; i++) {
@@ -1034,7 +1107,7 @@ $("reseal").onclick = async () => {
       return;
     }
     const rec = load();
-    const { plain } = await bundleFromKeys(session.custodyPriv, session.signerSeed, session.entropy);
+    const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     rec.credentialId = credentialId;
     rec.prfSealed = await A.seal(key, plain, "custody:" + rec.custody);
@@ -1150,7 +1223,7 @@ async function loadSigners() {
     for (const sg of live) {
       const row = document.createElement("div");
       const exp = sg.expiresAt ? new Date(sg.expiresAt*1000).toLocaleDateString() : "no expiry";
-      row.textContent = (sg.key === mine ? "This device · " : "") +
+      row.textContent = (sg.key === mine ? "This device · " : (sg.scopes||[]).length >= 8 ? "Device/main · " : "App · ") +
         sg.key.slice(0,10) + "… " + (sg.scopes||[]).map(x=>WORD[x]||x).join(", ") +
         " until " + exp + " ";
       const b = document.createElement("button");
@@ -1231,9 +1304,8 @@ $("newRecovery").onclick = async () => {
   if (!(await askConfirm("Generate a new recovery code? The old one stops working."))) return;
   const code = A.recoveryCode();
   const rec = load();
-  const plain = A.enc.encode(JSON.stringify(
-    { custodyPriv: A.hex(session.custodyPriv), signerSeed: A.hex(session.signerSeed),
-      ...(session.entropy ? { entropy: A.hex(session.entropy) } : {}) }));
+  const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
+  rec.v = 2;
   const rkey = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
   rec.recoverySealed = await A.seal(rkey, plain, "custody:" + session.custody);
   save(rec); uploadBundle(rec);
@@ -1325,7 +1397,6 @@ $("showQr").onclick = async () => {
   const plain = A.enc.encode(JSON.stringify({
     rec: { ...rec, fid: session.fid },
     keys: { custodyPriv: A.hex(session.custodyPriv),
-            signerSeed: A.hex(session.signerSeed),
             entropy: session.entropy ? A.hex(session.entropy) : null } }));
   const key = await A.aesKeyFromSecret(shared,
     new Uint8Array(16), "hyperpass-pair-v1");
@@ -1431,11 +1502,12 @@ if (location.hash.startsWith("#pair=")) {
       const data = JSON.parse(A.dec.decode(plain));
       save(data.rec);
       localStorage.removeItem("hs-session");
-      setSession({ custodyPriv: A.unhex(data.keys.custodyPriv),
-        signerSeed: A.unhex(data.keys.signerSeed),
+      setSession(await ensureDeviceSigner({ custodyPriv: A.unhex(data.keys.custodyPriv),
+        signerSeed: data.keys.signerSeed ? A.unhex(data.keys.signerSeed) : null,
         entropy: data.keys.entropy ? A.unhex(data.keys.entropy) : null,
-        custody: data.rec.custody, signerPub: A.unhex(data.rec.signerPub),
-        fid: data.rec.fid }, "pairing");
+        custody: data.rec.custody,
+        signerPub: data.rec.signerPub ? A.unhex(data.rec.signerPub) : null,
+        fid: data.rec.fid }), "pairing");
       log("paired as FID " + data.rec.fid);
       showPanel("stepPairDone");
     } catch (e) { log("pairing failed: " + e.message); }
