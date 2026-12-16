@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1660";
+const APP_VERSION = "v2026.12.15-1670";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -936,18 +936,38 @@ async function mnemonicFromEntropy(entropy) {
   return words.join(" ");
 }
 
-$("showQr").onclick = () => {
-  const rec = load(); if (!rec) return;
-  if (session && session.fid) rec.fid = session.fid;
-  const url = location.origin + location.pathname + "#import=" +
-    btoa(JSON.stringify(rec)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const qr = qrcode(0, "M");
-  qr.addData(url); qr.make();
+$("showQr").onclick = async () => {
+  const rec = load(); if (!rec || !session) return;
+  const token = A.b64(A.rand(24));
+  const pairId = A.hex(await crypto.subtle.digest("SHA-256", A.enc.encode(token))
+    .then(b => new Uint8Array(b))).slice(0, 32);
+  const url = location.origin + location.pathname + "#pair=" + token;
+  const qr = qrcode(0, "M"); qr.addData(url); qr.make();
   $("qrBox").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
   $("qrBox").style.display = "block";
-  $("keysNote").textContent = "Scan with your phone camera. It opens this page " +
-    "with your encrypted bundle imported. You still enter your recovery code there, " +
-    "then create a passkey on that device.";
+  $("keysNote").textContent = "Scan with your phone. Then approve here. Expires in 5 minutes.";
+  for (let i = 0; i < 150; i++) {
+    await sleep(2000);
+    const st = await relay("/api/pair/" + pairId).catch(() => null);
+    if (st && st.requested) break;
+    if (i === 149) return log("pairing expired, show QR again");
+  }
+  if (!(await askConfirm("A phone wants to join FID " + session.fid + ". Approve?")))
+    return log("pairing denied");
+  if (!(await requireCustody())) return;
+  const plain = A.enc.encode(JSON.stringify({
+    rec: { ...rec, fid: session.fid },
+    keys: { custodyPriv: A.hex(session.custodyPriv),
+            signerSeed: A.hex(session.signerSeed),
+            entropy: session.entropy ? A.hex(session.entropy) : null } }));
+  const key = await A.aesKeyFromSecret(A.enc.encode(token),
+    new Uint8Array(16), "hyperpass-pair-v1");
+  const sealed = await A.seal(key, plain, "pair:" + pairId);
+  await relay("/api/pair-seal", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pairId, sealed }) });
+  $("keysNote").textContent = "Sent. Finish on your phone: create a passkey there.";
+  log("pairing sent to phone");
 };
 
 $("reverify").onclick = () => {
@@ -1007,6 +1027,40 @@ try {
 } catch (e) { log("QR import failed: " + e.message); }
 readPendingCast();
 readSdkReq();
+if (location.hash.startsWith("#pair=")) {
+  const token = location.hash.slice(6);
+  history.replaceState(null, "", location.pathname);
+  (async () => {
+    try {
+      log("pairing: waiting for approval on your other device...");
+      const pairId = A.hex(new Uint8Array(await crypto.subtle.digest(
+        "SHA-256", A.enc.encode(token)))).slice(0, 32);
+      await relay("/api/pair-request", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: pairId }) });
+      let sealed = null;
+      for (let i = 0; i < 150 && !sealed; i++) {
+        await sleep(2000);
+        const st = await relay("/api/pair/" + pairId).catch(() => null);
+        if (st && st.sealed) sealed = st.sealed;
+      }
+      if (!sealed) return log("pairing expired. Show the QR again on desktop.");
+      const key = await A.aesKeyFromSecret(A.enc.encode(token),
+        new Uint8Array(16), "hyperpass-pair-v1");
+      const plain = await A.open(key, sealed, "pair:" + pairId);
+      const data = JSON.parse(A.dec.decode(plain));
+      save(data.rec);
+      localStorage.removeItem("hs-session");
+      setSession({ custodyPriv: A.unhex(data.keys.custodyPriv),
+        signerSeed: A.unhex(data.keys.signerSeed),
+        entropy: data.keys.entropy ? A.unhex(data.keys.entropy) : null,
+        custody: data.rec.custody, signerPub: A.unhex(data.rec.signerPub),
+        fid: data.rec.fid }, "pairing");
+      log("paired as FID " + data.rec.fid + ". Create a passkey on this device in Settings.");
+      showPanel("stepHome");
+    } catch (e) { log("pairing failed: " + e.message); }
+  })();
+}
 try {
   const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
   const bundleRec = load();

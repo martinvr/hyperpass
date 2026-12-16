@@ -26,6 +26,7 @@ GRPC = os.environ.get("HS_GRPC", "grpc.castrater.xyz:3383")
 PORT = int(os.environ.get("PORT", "8765"))
 BUNDLES = os.path.join(HERE, "bundles.json")
 lock = threading.Lock()
+PAIRS = {}  # id -> {exp, requested, sealed}
 stub = rpc_grpc.HubServiceStub(grpc.insecure_channel(GRPC))
 
 def load_json(path):
@@ -165,6 +166,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(200, {"fid": str(fid), "profile": {
                     names.get(m.data.user_data_body.type, str(m.data.user_data_body.type)):
                     m.data.user_data_body.value for m in r.messages}})
+            if u.path.startswith("/api/pair/"):
+                pid = u.path[len("/api/pair/"):]
+                import time as _t
+                with lock:
+                    pair = PAIRS.get(pid)
+                    if not pair or pair["exp"] < _t.time():
+                        PAIRS.pop(pid, None)
+                        return self.send_json(404, {"error": "pairing expired"})
+                    if pair.get("sealed"):
+                        sealed = pair["sealed"]; PAIRS.pop(pid, None)
+                        return self.send_json(200, {"sealed": sealed})
+                    return self.send_json(200, {"requested": bool(pair.get("requested"))})
             if u.path.startswith("/api/bundle/"):
                 cid = u.path[len("/api/bundle/"):]
                 with lock: bundles = load_bundles()
@@ -209,6 +222,19 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path in ("/api/pair-request", "/api/pair-seal"):
+            body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 262144))
+            try:
+                req = json.loads(body); pid = str(req["id"])[:128]
+            except Exception:
+                return self.send_json(400, {"error": "bad request"})
+            import time as _t
+            with lock:
+                pair = PAIRS.setdefault(pid, {"exp": _t.time() + 300})
+                pair["exp"] = _t.time() + 300
+                if u.path == "/api/pair-request": pair["requested"] = True
+                else: pair["sealed"] = req.get("sealed")
+            return self.send_json(200, {"ok": True})
         if u.path == "/api/x-verify":
             # Stateless: the X post is the proof. It carries an Ed25519
             # signature, by one of the FID's registered signers, over
