@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1640";
+const APP_VERSION = "v2026.12.15-1650";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -530,6 +530,14 @@ $("create").onclick = async () => {
   } catch (e) { log("create failed: " + e.message); }
 };
 
+async function resolveFid(rec) {
+  if (rec.fid) return rec;
+  try {
+    const r = await relay("/api/native-account?custody=" + rec.custody);
+    if (r.fid) { rec.fid = r.fid; save(rec); log("recovered FID " + r.fid + " for this custody"); }
+  } catch (e) {}
+  return rec;
+}
 async function unlockWithPasskey() {
   if (!originGuard()) return;
   try {
@@ -540,7 +548,7 @@ async function unlockWithPasskey() {
     if (!prf) return log("no PRF output from this passkey provider.");
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
-    setSession(await sessionFromBundle(plain, rec), "passkey");
+    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "passkey");
     return true;
   } catch (e) { log("unlock failed: " + e.message); return false; }
 }
@@ -558,7 +566,7 @@ $("recover").onclick = async () => {
     const code = $("code").value.trim().toUpperCase();
     const key = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
     const plain = await A.open(key, rec.recoverySealed, "custody:" + rec.custody);
-    setSession(await sessionFromBundle(plain, rec), "recovery code");
+    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "recovery code");
   } catch (e) { log("recovery failed: wrong code or damaged bundle"); }
 };
 
@@ -930,6 +938,7 @@ async function mnemonicFromEntropy(entropy) {
 
 $("showQr").onclick = () => {
   const rec = load(); if (!rec) return;
+  if (session && session.fid) rec.fid = session.fid;
   const url = location.origin + location.pathname + "#import=" +
     btoa(JSON.stringify(rec)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const qr = qrcode(0, "M");
