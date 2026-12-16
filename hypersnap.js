@@ -278,11 +278,12 @@
 
   async function buildKeyRemove({ custodyPriv, signerSeed, signerPub, fid, key, timestamp }) {
     const deadline = (timestamp || nowFc()) + 86400;
-    const domain = domainSep("Farcaster KeyRemove", "1", 1);
-    const type = keccak256(enc.encode("KeyRemove(uint256 fid,bytes key,uint256 deadline)"));
-    const struct = keccak256(concat(type, word(fid), keccak256(key), word(deadline)));
+    const nonce = Math.floor(Date.now() / 1000);
+    const domain = domainSep("Farcaster KeyAdd", "1", 1);
+    const type = keccak256(enc.encode("KeyRemove(uint256 fid,bytes key,uint32 nonce,uint256 deadline)"));
+    const struct = keccak256(concat(type, word(fid), keccak256(key), word(nonce), word(deadline)));
     const sig = custodySign(custodyPriv, eip712Digest(domain, struct));
-    const body = concat(pBytes(1, key), pBytes(2, sig), pVar(3, deadline));
+    const body = concat(pBytes(1, key), pBytes(2, sig), pVar(3, 1), pVar(4, deadline), pVar(5, nonce));
     return signed({ signerSeed, signerPub, fid, type: 17, bodyField: 20, body, timestamp });
   }
   return { sha256, blake3, blake3_20, minePow, gateCommitment, nowFc, buildKeyRemove,
