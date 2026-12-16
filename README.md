@@ -38,35 +38,94 @@ Live: https://auth.castrater.xyz/index.html
 
 ## SDK: drop-in script for any app
 
-Any static page, game, or cast wrapper can use Hyperpass identity with
-one script tag. No backend, no keys in the app.
+Any static page, game, cast wrapper, or X Player Card can use
+Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
 <script src="https://auth.castrater.xyz/hyperpass.js"></script>
-<script>
-  const id = await Hyperpass.connect({ app: "my-game" });
-  // { fid, custody, displayName, handle, verified }
-  const proof = await Hyperpass.request(
-    { type: "score.sign", app: "my-game", game: "my-game", score: 12340 });
-  await Hyperpass.request(
-    { type: "cast.publish", app: "my-game", text: "new high score" });
-</script>
 ```
 
-The popup shows the requesting app, acting FID, and exact action, and
-requires explicit approval. Self-hosting is one line:
-`Hyperpass.configure({ origin: "https://pass.example.com" })`.
-Demo: `sdk-demo.html` on the hosted origin.
+Self-hosting is one line, everything else identical:
 
-SDK v1.0 methods, all consent-gated in the popup except public reads:
-`identity.read`, `profile.read` (no popup), `profile.update`
-(display name, bio, pfp URL, url, location, banner; username,
-twitter, and github are claim fields owned by verification flows,
-not plain profile edits), `cast.publish` (optional parentFid/parentHash for
-replies, quoteFid/quoteHash for quote casts), `cast.recast`,
-`cast.remove`, `reaction.like`, `reaction.remove`, `link.follow`,
-`link.unfollow`. `score.sign` exists in the popup but is not part of
-v1.0; it waits for Snap Compute leaderboards.
+```js
+Hyperpass.configure({ origin: "https://pass.example.com" });
+```
+
+Demo exercising every call: https://auth.castrater.xyz/sdk-demo.html
+
+### Connect and delegated app signers
+
+```js
+const id = await Hyperpass.connect({
+  app: "my-game",
+  scopes: ["cast.publish", "reaction.like", "link.follow", "profile.update"],
+});
+// id = { fid, custody, displayName, handle, verified, appSigner }
+```
+
+Connect opens the Hyperpass popup once. The user approves the app and
+scopes, unlocks custody with their passkey, and the popup issues a
+**delegated app signer**: a fresh Ed25519 keypair generated in the
+browser, authorized by the custody key via gasless KEY_ADD with only
+the approved message-type scopes and a 30-day expiry. The signer seed
+is returned to the app and stored by the SDK in the app origin's
+localStorage. The Hyperpass server never sees it; it only relays
+signed messages. After connect, granted actions sign directly in the
+app: no popup, no iframe, no storage partitioning issues.
+
+`Hyperpass.session()` returns the cached identity synchronously (or
+null) for rendering connected state. `Hyperpass.disconnect()` clears
+the cache and app signer locally. Revocation onchain is KEY_REMOVE by
+custody; expiry also ends it.
+
+Scope names map to Hypersnap message types: `cast.publish` 1,
+`cast.remove` 2, `reaction.like`/`cast.recast` 3, `reaction.remove` 4,
+`link.follow` 5, `link.unfollow` 6, `profile.update` 11.
+
+### Calls
+
+All calls are `await Hyperpass.request({ type, app, ... })` and return
+promises. Granted scopes execute silently; ungranted scopes fall back
+to a consent popup. Errors reject with an Error.
+
+| Type | Params | Returns |
+|---|---|---|
+| `identity.read` | `scopes?` | identity object, via connect |
+| `profile.read` | `fid` | `{ fid, profile }`, no popup, public read |
+| `profile.update` | `displayName? bio? pfp? url? location? banner?` | `{ fid, hash }` |
+| `cast.publish` | `text`, `parentFid? parentHash?` for replies, `quoteFid? quoteHash?` for quotes | `{ hash, fid, text }` |
+| `cast.recast` | `targetFid targetHash` | `{ hash, fid }` |
+| `cast.remove` | `targetHash` | `{ hash, fid }` |
+| `reaction.like` | `targetFid targetHash` | `{ hash, fid }` |
+| `reaction.remove` | `targetFid targetHash` | `{ hash, fid }` |
+| `link.follow` | `targetFid` | `{ hash, fid }` |
+| `link.unfollow` | `targetFid` | `{ hash, fid }` |
+
+Notes for agents integrating this:
+
+- Username, twitter, and github are claim fields owned by verification
+  flows, not profile edits. `profile.update` rejects them by omission.
+- `pfp` and `banner` are image URLs.
+- Cast text max 320 chars. Hashes are 20-byte hex, no `0x` prefix.
+- Request only the scopes the app needs at connect. Asking later for a
+  new scope triggers a consent popup, and popups outside a user
+  gesture may be blocked.
+- The app signer seed in localStorage can act within its scopes until
+  expiry or revocation. Treat app origin XSS as signer compromise
+  within those scopes. Custody is never exposed to the app.
+- `score.sign` exists in the popup but is not v1.0; it waits for Snap
+  Compute leaderboards.
+
+### Example
+
+```js
+const id = await Hyperpass.connect({ app: "banny-pac",
+  scopes: ["cast.publish", "reaction.like"] });
+const cast = await Hyperpass.request({ type: "cast.publish",
+  app: "banny-pac", text: "new high score on Banny Pac" });
+await Hyperpass.request({ type: "reaction.like", app: "banny-pac",
+  targetFid: cast.fid, targetHash: cast.hash });
+```
 
 ## Architecture
 
