@@ -119,7 +119,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1680";
+const APP_VERSION = "v2026.12.15-1690";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -942,23 +942,46 @@ async function mnemonicFromEntropy(entropy) {
   return words.join(" ");
 }
 
+async function ecdhKeyPair() {
+  return crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+}
+async function ecdhShared(priv, pubB64) {
+  const pub = await crypto.subtle.importKey("raw", A.unb64(pubB64),
+    { name: "ECDH", namedCurve: "P-256" }, false, []);
+  return new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "ECDH", public: pub }, priv, 256));
+}
+async function pairCode(shared, pairId) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256",
+    A.concat(shared, A.enc.encode(pairId))));
+  return String(((h[0] << 16) | (h[1] << 8) | h[2]) % 1000000).padStart(6, "0");
+}
 $("showQr").onclick = async () => {
   const rec = load(); if (!rec || !session) return;
   const token = A.b64(A.rand(24));
   const pairId = A.hex(await crypto.subtle.digest("SHA-256", A.enc.encode(token))
     .then(b => new Uint8Array(b))).slice(0, 32);
+  const kp = await ecdhKeyPair();
+  await relay("/api/pair-request", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pairId, role: "desktop",
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
   const url = location.origin + location.pathname + "#pair=" + token;
   const qr = qrcode(0, "M"); qr.addData(url); qr.make();
   $("qrBox").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
   $("qrBox").style.display = "block";
   $("keysNote").textContent = "Scan with your phone. Then approve here. Expires in 5 minutes.";
+  let phonePub = null;
   for (let i = 0; i < 150; i++) {
     await sleep(2000);
     const st = await relay("/api/pair/" + pairId).catch(() => null);
-    if (st && st.requested) break;
+    if (st && st.requested && st.pub) { phonePub = st.pub; break; }
     if (i === 149) return log("pairing expired, show QR again");
   }
-  if (!(await askConfirm("A phone wants to join FID " + session.fid + ". Approve?")))
+  const shared = await ecdhShared(kp.privateKey, phonePub);
+  const code = await pairCode(shared, pairId);
+  if (!(await askConfirm("A phone wants to join FID " + session.fid +
+      ".\n\nConfirm the phone shows code " + code + ". Approve?")))
     return log("pairing denied");
   if (!(await requireCustody())) return;
   const plain = A.enc.encode(JSON.stringify({
@@ -966,12 +989,13 @@ $("showQr").onclick = async () => {
     keys: { custodyPriv: A.hex(session.custodyPriv),
             signerSeed: A.hex(session.signerSeed),
             entropy: session.entropy ? A.hex(session.entropy) : null } }));
-  const key = await A.aesKeyFromSecret(A.enc.encode(token),
+  const key = await A.aesKeyFromSecret(shared,
     new Uint8Array(16), "hyperpass-pair-v1");
   const sealed = await A.seal(key, plain, "pair:" + pairId);
   await relay("/api/pair-seal", { method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: pairId, sealed }) });
+    body: JSON.stringify({ id: pairId, sealed,
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
   $("keysNote").textContent = "Sent. Finish on your phone: create a passkey there.";
   log("pairing sent to phone");
 };
@@ -1041,17 +1065,29 @@ if (location.hash.startsWith("#pair=")) {
       log("pairing: waiting for approval on your other device...");
       const pairId = A.hex(new Uint8Array(await crypto.subtle.digest(
         "SHA-256", A.enc.encode(token)))).slice(0, 32);
+      const kp = await ecdhKeyPair();
       await relay("/api/pair-request", { method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: pairId }) });
-      let sealed = null;
+        body: JSON.stringify({ id: pairId,
+          pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+      let sealed = null, desktopPub = null, shownCode = false;
       for (let i = 0; i < 150 && !sealed; i++) {
         await sleep(2000);
         const st = await relay("/api/pair/" + pairId).catch(() => null);
-        if (st && st.sealed) sealed = st.sealed;
+        if (st && st.desktopPub && !shownCode) {
+          shownCode = true;
+          const sh = await ecdhShared(kp.privateKey, st.desktopPub);
+          const c = await pairCode(sh, pairId);
+          document.querySelector("h1").textContent = "Pairing code " + c;
+          log("confirm desktop shows code " + c + ", then approve there");
+        }
+        if (st && st.sealed) { sealed = st.sealed; desktopPub = st.pub; }
       }
       if (!sealed) return log("pairing expired. Show the QR again on desktop.");
-      const key = await A.aesKeyFromSecret(A.enc.encode(token),
+      const shared = await ecdhShared(kp.privateKey, desktopPub);
+      const code = await pairCode(shared, pairId);
+      log("pairing code " + code + " (desktop should have shown the same)");
+      const key = await A.aesKeyFromSecret(shared,
         new Uint8Array(16), "hyperpass-pair-v1");
       const plain = await A.open(key, sealed, "pair:" + pairId);
       const data = JSON.parse(A.dec.decode(plain));

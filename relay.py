@@ -176,8 +176,8 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.send_json(404, {"error": "pairing expired"})
                     if pair.get("sealed"):
                         sealed = pair["sealed"]; PAIRS.pop(pid, None)
-                        return self.send_json(200, {"sealed": sealed})
-                    return self.send_json(200, {"requested": bool(pair.get("requested"))})
+                        return self.send_json(200, {"sealed": sealed, "pub": pair.get("sealPub")})
+                    return self.send_json(200, {"requested": bool(pair.get("requested")), "pub": pair.get("pub"), "desktopPub": pair.get("desktopPub")})
             if u.path.startswith("/api/bundle/"):
                 cid = u.path[len("/api/bundle/"):]
                 with lock: bundles = load_bundles()
@@ -232,8 +232,15 @@ class Handler(SimpleHTTPRequestHandler):
             with lock:
                 pair = PAIRS.setdefault(pid, {"exp": _t.time() + 300})
                 pair["exp"] = _t.time() + 300
-                if u.path == "/api/pair-request": pair["requested"] = True
-                else: pair["sealed"] = req.get("sealed")
+                if u.path == "/api/pair-request":
+                    if req.get("role") == "desktop":
+                        pair["desktopPub"] = req.get("pub")
+                    else:
+                        pair["requested"] = True
+                        pair["pub"] = req.get("pub")
+                else:
+                    pair["sealed"] = req.get("sealed")
+                    pair["sealPub"] = req.get("pub")
             return self.send_json(200, {"ok": True})
         if u.path == "/api/x-verify":
             # Stateless: the X post is the proof. It carries an Ed25519
