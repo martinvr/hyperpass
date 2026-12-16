@@ -209,12 +209,19 @@
             casts = casts.concat(replies);
           }
           list.innerHTML = casts.length ? "" : "<p>No comments yet.</p>";
-          for (const c of casts.slice().reverse()) {
+          const sorted = casts.slice().sort((a, b) => b.timestamp - a.timestamp);
+          for (const c of sorted) {
             const d = document.createElement("div");
-            d.style.cssText = "padding:8px 0;border-bottom:1px solid var(--hyperpass-border,#ddd)";
+            const isReply = !!c.parentHash;
+            d.style.cssText = "padding:8px 0;border-bottom:1px solid var(--hyperpass-border,#ddd)" +
+              (isReply ? ";margin-left:24px" : "");
             const who = document.createElement("b"); who.textContent = "FID " + c.fid;
-            const txt = document.createElement("div"); txt.textContent = c.text;
-            d.append(who, txt); list.appendChild(d);
+            const when = document.createElement("span");
+            when.style.cssText = "opacity:.6;font-size:.85em;margin-left:8px";
+            when.textContent = new Date((c.timestamp + 1609459200) * 1000).toLocaleString();
+            const txt = document.createElement("div");
+            txt.textContent = c.text.replace(/https?:\/\/\S+/g, "[external link]");
+            d.append(who, when, txt); list.appendChild(d);
           }
         };
         host.append(list, box, post);
