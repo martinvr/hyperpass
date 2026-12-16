@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1215";
+const APP_VERSION = "v2026.12.16-1220";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1095,13 +1095,18 @@ async function loadSigners() {
       all.textContent = "Revoke all except this device";
       all.onclick = async () => {
         if (!(await requireCustody())) return;
+        let done = 0;
         for (const sg of live) {
           if (sg.key === mine) continue;
-          await submit((await H.buildKeyRemove({ custodyPriv: session.custodyPriv,
-            signerSeed: session.signerSeed, signerPub: session.signerPub,
-            fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+          try {
+            await submit((await H.buildKeyRemove({ custodyPriv: session.custodyPriv,
+              signerSeed: session.signerSeed, signerPub: session.signerPub,
+              fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+            done++; log("revoked " + sg.key.slice(0,10) + "… (" + done + ")");
+          } catch (e) { log("revoke failed " + sg.key.slice(0,10) + "…: " + e.message); break; }
           await sleep(1100);
         }
+        log("revoke all done: " + done + " removed");
         loadSigners();
       };
       el.appendChild(all);
