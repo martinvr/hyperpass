@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1285";
+const APP_VERSION = "v2026.12.16-1290";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1223,7 +1223,7 @@ async function loadSigners() {
     for (const sg of live) {
       const row = document.createElement("div");
       const exp = sg.expiresAt ? new Date(sg.expiresAt*1000).toLocaleDateString() : "no expiry";
-      row.textContent = (sg.key === mine ? "This device · " : (sg.scopes||[]).length >= 8 ? "Device/main · " : "App · ") +
+      row.textContent = (sg.key === mine ? "This device · " : (sg.scopes||[]).length >= 8 ? "Other device · " : "App · ") +
         sg.key.slice(0,10) + "… " + (sg.scopes||[]).map(x=>WORD[x]||x).join(", ") +
         " until " + exp + " ";
       const b = document.createElement("button");
@@ -1234,7 +1234,7 @@ async function loadSigners() {
         await submit((await H.buildKeyRemove({ custodyPriv: session.custodyPriv,
           signerSeed: session.signerSeed, signerPub: session.signerPub,
           fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
-        row.textContent = "Revoked " + sg.key.slice(0,10) + "…";
+        log("revoked " + sg.key.slice(0,10) + "…"); row.remove(); loadSigners();
       };
       row.appendChild(b); el.appendChild(row);
     }
