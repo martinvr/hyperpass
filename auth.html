@@ -57,6 +57,11 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <p id="xVerifiedNote" style="display:none;color:#7ee2a0"></p>
 <button id="menuLock" class="secondary">Lock</button>
 </div>
+<div id="stepPairDone" style="display:none">
+<p><b>You're in.</b><br>One last step: create a passkey on this device so you can unlock here next time.</p>
+<button id="pairPasskey">Create a passkey on this device</button>
+<button class="secondary backHome">Later</button>
+</div>
 <div id="stepCast" style="display:none">
 <p><b>Cast</b><br>Write something. It posts to Hypersnap under your FID.</p>
 <textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
@@ -114,7 +119,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1670";
+const APP_VERSION = "v2026.12.15-1680";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -348,7 +353,7 @@ function showStep() {
     : !session.fid ? "stepRegister"
     : !profileDone ? "stepProfile" : "stepHome";
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
-                    "stepCast","stepVerify","stepKeys"])
+                    "stepCast","stepVerify","stepKeys","stepPairDone"])
     $(id).style.display = id === stage ? "block" : "none";
   const hasBundle = !!load();
   $("unlock").style.display = hasBundle ? "block" : "none";
@@ -830,10 +835,11 @@ function goHome() {
 }
 document.querySelectorAll(".backHome").forEach(b => b.onclick = goHome);
 function showPanel(id) {
-  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys"])
+  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone"])
     $(p).style.display = p === id ? "block" : "none";
 }
 $("menuCast").onclick = () => showPanel("stepCast");
+$("pairPasskey").onclick = async () => { await $("reseal").onclick(); showPanel("stepHome"); };
 $("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
 $("menuKeys").onclick = () => showPanel("stepKeys");
 $("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };
@@ -1056,8 +1062,8 @@ if (location.hash.startsWith("#pair=")) {
         entropy: data.keys.entropy ? A.unhex(data.keys.entropy) : null,
         custody: data.rec.custody, signerPub: A.unhex(data.rec.signerPub),
         fid: data.rec.fid }, "pairing");
-      log("paired as FID " + data.rec.fid + ". Create a passkey on this device in Settings.");
-      showPanel("stepHome");
+      log("paired as FID " + data.rec.fid);
+      showPanel("stepPairDone");
     } catch (e) { log("pairing failed: " + e.message); }
   })();
 }
