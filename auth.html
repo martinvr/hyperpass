@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1200";
+const APP_VERSION = "v2026.12.16-1205";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1104,7 +1104,8 @@ async function loadSigners() {
       };
       row.appendChild(b); el.appendChild(row);
     }
-  } catch (e) { el.textContent = "Could not load signers."; }
+  } catch (e) { el.textContent = "Could not load signers: " + e.message;
+    log("signers load failed: " + e.message); }
 }
 loadSigners();
 const closeBtn = $("closeSettings");
@@ -1116,7 +1117,7 @@ function showPanel(id) {
 $("pairPasskey").onclick = async () => { await $("reseal").onclick(); showPanel("stepHome"); };
 $("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
 $("returnIndex").onclick = () => { location.href = "index.html"; };
-$("menuKeys").onclick = () => showPanel("stepKeys");
+$("menuKeys").onclick = () => { showPanel("stepKeys"); loadSigners(); };
 $("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };
 function verifyState() {
   let saved = null;
