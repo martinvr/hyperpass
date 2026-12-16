@@ -119,7 +119,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1730";
+const APP_VERSION = "v2026.12.15-1740";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -246,7 +246,11 @@ async function handleSdkReq() {
     try { profile = (await relay("/api/profile?fid=" + session.fid)).profile || {}; } catch (e) {}
     let appSigner = null;
     if (scopes.length) {
-      if (!(await requireCustody())) return sdkReply(null, "custody unlock required");
+      if (!(await requireCustody())) {
+        log("choose an account above to continue connecting " + app);
+        window.__sdkRetry = () => handleSdkReq();
+        return;
+      }
       const TYPE = { "cast.publish": 1, "cast.remove": 2, "reaction.like": 3,
         "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
         "link.unfollow": 6, "profile.update": 11 };
@@ -575,7 +579,13 @@ async function unlockWithPasskey() {
     const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
     setSession(await sessionFromBundle(plain, await resolveFid(rec)), "passkey");
     return true;
-  } catch (e) { log("unlock failed: " + e.message); return false; }
+  } catch (e) {
+    log("passkey cancelled or failed. Create a new account, use a recovery code, or try again.");
+    showPanel("stepStart");
+    $("startHint").textContent =
+      "No account here, or want a different one? Create a new account below, or open Other ways in for recovery.";
+    return false;
+  }
 }
 $("unlock").onclick = unlockWithPasskey;
 async function requireCustody() {

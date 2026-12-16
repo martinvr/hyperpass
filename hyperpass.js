@@ -166,9 +166,7 @@
         };
         b.onclick = async () => {
           if (window.Hyperpass.session()) {
-            if (confirm("Disconnect Hyperpass from this site?")) {
-              window.Hyperpass.disconnect(); render();
-            }
+            window.Hyperpass.disconnect(); render();
             return;
           }
           b.disabled = true; b.textContent = "Connecting...";
