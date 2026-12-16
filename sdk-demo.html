@@ -116,9 +116,9 @@ $("cast").onclick = function () { run(this, async () => {
   return lastCast;
 }); };
 $("like").onclick = function () { run(this, () => Hyperpass.request({ type: "reaction.like", app: "sdk-demo",
-  targetFid: lastCast.fid, targetHash: lastCast.hash }));
+  targetFid: lastCast.fid, targetHash: lastCast.hash })); };
 $("recast").onclick = function () { run(this, () => Hyperpass.request({ type: "cast.recast", app: "sdk-demo",
-  targetFid: lastCast.fid, targetHash: lastCast.hash }));
+  targetFid: lastCast.fid, targetHash: lastCast.hash })); };
 $("reply").onclick = function () { run(this, async () => {
   const r = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo",
     text: $("replyText").value, parentFid: lastCast.fid, parentHash: lastCast.hash });
@@ -134,8 +134,8 @@ $("quote").onclick = function () { run(this, async () => {
   return r;
 }); };
 $("follow").onclick = function () { run(this, () => Hyperpass.request({ type: "link.follow", app: "sdk-demo",
-  targetFid: Number($("targetFid").value) }));
+  targetFid: Number($("targetFid").value) })); };
 $("unfollow").onclick = function () { run(this, () => Hyperpass.request({ type: "link.unfollow", app: "sdk-demo",
-  targetFid: Number($("targetFid").value) }));
+  targetFid: Number($("targetFid").value) })); };
 renderSession();
 </script></body></html>
