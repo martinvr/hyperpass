@@ -326,13 +326,14 @@
       window.addEventListener("hyperpass-change", h);
       return () => window.removeEventListener("hyperpass-change", h);
     },
-    disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} },
+    disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
     async connect(opts) {
       const identity = await request({ type: "identity.read",
         app: (opts && opts.app) || location.hostname,
         scopes: (opts && opts.scopes) || [] });
       try { localStorage.setItem(SESSION_KEY,
         JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
+      emitChange();
       return identity;
     },
     async request(req) {
