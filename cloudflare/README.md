@@ -56,9 +56,8 @@ no multiplexing or streaming. That is enough for every relay call,
 because all of them are unary.
 
 Tradeoff: we own that protocol code. It is tested against a local
-HTTP/2 server. It still needs a live test from a deployed Worker to a
-real Hypersnap node, because the development sandbox cannot open the
-outbound TCP connection.
+HTTP/2 server and live from the deployed Worker to a real Hypersnap
+node.
 
 Cloudflare has also announced gRPC-web to gRPC translation for
 Workers calling external gRPC servers. At the time of writing that
@@ -142,6 +141,11 @@ here is the reference for what they would need to replace.
 
 - Worker, Durable Objects, static asset build: implemented.
 - Local HTTP/2 gRPC client test: passing.
-- Live Worker to Hypersnap node: not yet tested.
+- Live Worker deployed 2026-12-16 at `hyperpass.castrater.xyz`.
+  Registration info, signers, and profile reads returned live node
+  data through the h2c client. Pairing single-read, bundle
+  stale-version and signer-mismatch checks passed. A deliberately
+  invalid signed message reached node validation and was rejected
+  for invalid hash, proving the submit path reaches the node.
 - Bundle export/import tooling: not built.
 - Rate limiting: body caps only, same as the VPS relay.
