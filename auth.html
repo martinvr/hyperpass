@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1220";
+const APP_VERSION = "v2026.12.16-1225";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -158,6 +158,7 @@ const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } cat
 const save = r => localStorage.setItem(STORE, JSON.stringify(r));
 
 let profileDone = false;
+let currentPanel = null;
 let pendingCast = null;
 let pendingParent = null;
 function readPendingCast() {
@@ -501,7 +502,8 @@ async function handleSdkReq() {
 }
 function showStep() {
   const accountMode = location.hash.includes("account=1");
-  const stage = sdkReq ? "stepStart"
+  const stage = currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
+    : sdkReq ? "stepStart"
     : !session ? "stepStart"
     : !session.fid ? "stepRegister"
     : accountMode ? "stepKeys"
@@ -1136,6 +1138,7 @@ loadSigners();
 const closeBtn = $("closeSettings");
 if (closeBtn) closeBtn.onclick = () => window.close();
 function showPanel(id) {
+  currentPanel = id;
   for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone"])
     $(p).style.display = p === id ? "block" : "none";
 }
