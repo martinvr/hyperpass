@@ -101,6 +101,10 @@ to a consent popup. Errors reject with an Error.
 | `link.follow` | `targetFid` | `{ hash, fid }` |
 | `link.unfollow` | `targetFid` | `{ hash, fid }` |
 
+Comments widget: `Hyperpass.comments({ el: "#comments", app: "my-site" })`
+renders a comment list and composer for the current page URL as parentUrl,
+polling every 15s. The floating button disconnects on click when connected.
+
 Reads: `await Hyperpass.casts({ parentUrl })` or
 `Hyperpass.casts({ parentFid, parentHash })` returns reply casts
 `[{ fid, hash, text, timestamp, parentFid, parentHash, parentUrl }]`,

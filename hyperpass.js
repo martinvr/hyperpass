@@ -84,6 +84,7 @@
     if (req.type === "cast.publish") built = await H.buildCast({ signerSeed: seed,
       signerPub: pub, fid, text: String(req.text || "").slice(0, 320),
       ...(req.parentFid ? { parentFid: BigInt(req.parentFid), parentHash: req.parentHash } : {}),
+      ...(req.parentUrl ? { parentUrl: req.parentUrl } : {}),
       ...(req.quoteFid ? { quoteFid: BigInt(req.quoteFid), quoteHash: req.quoteHash } : {}) });
     else if (req.type === "reaction.like" || req.type === "cast.recast" || req.type === "reaction.remove")
       built = await H.buildReaction({ signerSeed: seed, signerPub: pub, fid,
@@ -151,13 +152,61 @@
           b.textContent = s ? ("FID " + s.fid) : "Connect with Hyperpass";
         };
         b.onclick = async () => {
-          if (window.Hyperpass.session()) return;
+          if (window.Hyperpass.session()) {
+            if (confirm("Disconnect Hyperpass from this site?")) {
+              window.Hyperpass.disconnect(); render();
+            }
+            return;
+          }
           b.disabled = true; b.textContent = "Connecting...";
           try { await window.Hyperpass.connect(opts || {}); } catch (e) {}
           b.disabled = false; render();
         };
         render();
         document.body.appendChild(b);
+      };
+      if (document.body) mount();
+      else document.addEventListener("DOMContentLoaded", mount);
+    },
+    comments(opts) {
+      const mount = async () => {
+        const host = typeof opts.el === "string" ? document.querySelector(opts.el) : opts.el;
+        if (!host) return;
+        const parentUrl = opts.parentUrl || location.href;
+        host.innerHTML = "";
+        const list = document.createElement("div");
+        const box = document.createElement("textarea");
+        box.placeholder = "Comment on Hypersnap..."; box.maxLength = 320;
+        box.style.cssText = "width:100%;box-sizing:border-box;padding:10px;font:inherit";
+        const post = document.createElement("button");
+        post.textContent = "Post comment";
+        post.onclick = async () => {
+          if (!box.value.trim()) return;
+          post.disabled = true; post.textContent = "Posting...";
+          try {
+            if (!window.Hyperpass.session())
+              await window.Hyperpass.connect({ app: opts.app, scopes: ["cast.publish"] });
+            await window.Hyperpass.request({ type: "cast.publish", app: opts.app,
+              text: box.value.trim(), parentUrl });
+            box.value = ""; await load();
+          } catch (e) { post.textContent = "Failed, retry"; }
+          post.disabled = false;
+          if (post.textContent === "Posting...") post.textContent = "Post comment";
+        };
+        const load = async () => {
+          const casts = await window.Hyperpass.casts({ parentUrl }).catch(() => []);
+          list.innerHTML = casts.length ? "" : "<p>No comments yet.</p>";
+          for (const c of casts.slice().reverse()) {
+            const d = document.createElement("div");
+            d.style.cssText = "padding:8px 0;border-bottom:1px solid #ddd";
+            const who = document.createElement("b"); who.textContent = "FID " + c.fid;
+            const txt = document.createElement("div"); txt.textContent = c.text;
+            d.append(who, txt); list.appendChild(d);
+          }
+        };
+        host.append(list, box, post);
+        await load();
+        setInterval(load, 15000);
       };
       if (document.body) mount();
       else document.addEventListener("DOMContentLoaded", mount);

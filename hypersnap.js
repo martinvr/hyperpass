@@ -237,9 +237,10 @@
   }
   const castId = (fid, hash) => concat(pVar(1, fid), pBytes(2, unhex(hash)));
 
-  async function buildCast({ signerSeed, signerPub, fid, text, parentFid, parentHash, quoteFid, quoteHash, timestamp }) {
+  async function buildCast({ signerSeed, signerPub, fid, text, parentFid, parentHash, parentUrl, quoteFid, quoteHash, timestamp }) {
     const parts = [];
     if (parentFid && parentHash) parts.push(pBytes(3, castId(parentFid, parentHash)));
+    else if (parentUrl) parts.push(pStr(7, parentUrl));
     parts.push(pStr(4, text));
     if (quoteFid && quoteHash) parts.push(pBytes(6, pBytes(2, castId(quoteFid, quoteHash))));
     const body = concat(...parts);
