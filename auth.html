@@ -119,7 +119,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1700";
+const APP_VERSION = "v2026.12.15-1720";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -182,6 +182,14 @@ function readSdkReq() {
     }
     history.replaceState(null, "", location.pathname);
   } catch (e) { sdkReq = null; }
+  if (sdkReq) {
+    document.querySelector("h1").textContent =
+      "Connect " + String(sdkReq.app || "app").slice(0, 64);
+    $("authIntro").textContent =
+      "Approve to sign in with your Hypersnap account. Nothing posts from here.";
+    for (const id of ["stepHome","stepCast","stepVerify","stepKeys","stepProfile"])
+      $(id).style.display = "none";
+  }
 }
 const SDK_IFRAME = window.parent !== window;
 function sdkReply(result, error) {

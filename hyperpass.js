@@ -182,10 +182,35 @@
       else document.addEventListener("DOMContentLoaded", mount);
     },
     comments(opts) {
+      // parentUrl may be a string or a function re-evaluated on SPA
+      // navigation, so one call survives client-side route changes
+      // (Croptop: home -> post never reruns End-of-page code).
+      let loadTimer = null, lastHref = "", lastParent = "";
+      const resolveParent = () => {
+        let u = typeof opts.parentUrl === "function" ? opts.parentUrl() : opts.parentUrl;
+        u = String(u || location.href);
+        // Croptop canonical post URL appends "/" after ?id=<uuid>;
+        // that slash must not split the thread into a second parentUrl.
+        return u.replace(/(\?[^#]*?)\/$/, "$1");
+      };
+      const findHost = () =>
+        typeof opts.el === "string" ? document.querySelector(opts.el) : opts.el;
+      const ensureHost = () => {
+        let host = findHost();
+        if (!host && typeof opts.el === "string" && opts.el[0] === "#" && document.body) {
+          host = document.createElement("div");
+          host.id = opts.el.slice(1);
+          host.style.cssText = "max-width:720px;margin:40px auto;padding:0 16px;font:16px system-ui";
+          document.body.appendChild(host);
+        }
+        return host;
+      };
       const mount = async () => {
-        const host = typeof opts.el === "string" ? document.querySelector(opts.el) : opts.el;
+        const host = ensureHost();
         if (!host) return;
-        const parentUrl = opts.parentUrl || location.href;
+        const parentUrl = resolveParent();
+        lastHref = location.href; lastParent = parentUrl;
+        if (loadTimer) { clearInterval(loadTimer); loadTimer = null; }
         host.innerHTML = "";
         const list = document.createElement("div");
         const box = document.createElement("textarea");
@@ -248,12 +273,29 @@
             d.append(avatar, who, when, txt); list.appendChild(d);
           }
         };
+        const gate = () => {
+          const connected = !!window.Hyperpass.session();
+          box.disabled = !connected;
+          post.disabled = !connected;
+          box.placeholder = connected ? "Comment on Hypersnap..." : "Connect to comment";
+          post.textContent = connected ? "Post comment" : "Connect to comment";
+        };
+        window.Hyperpass.onChange(gate);
         host.append(list, box, post);
+        gate();
         await load();
-        setInterval(load, 15000);
+        loadTimer = setInterval(load, 15000);
       };
-      if (document.body) mount();
-      else document.addEventListener("DOMContentLoaded", mount);
+      const start = () => {
+        mount();
+        if (opts.watch === false) return;
+        setInterval(() => {
+          if (location.href !== lastHref || !findHost() ||
+              resolveParent() !== lastParent) mount();
+        }, 1000);
+      };
+      if (document.body) start();
+      else document.addEventListener("DOMContentLoaded", start);
     },
     onChange(fn) {
       const h = e => fn(e.detail.session);
