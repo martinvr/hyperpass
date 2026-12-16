@@ -24,7 +24,7 @@ import rpc_pb2_grpc as rpc_grpc
 
 GRPC = os.environ.get("HS_GRPC", "grpc.castrater.xyz:3383")
 PORT = int(os.environ.get("PORT", "8765"))
-BUNDLES = os.path.join(HERE, "bundles.json")
+BUNDLES = os.environ.get("BUNDLES_PATH", os.path.join(HERE, "bundles.json"))
 lock = threading.Lock()
 PAIRS = {}  # id -> {exp, requested, sealed}
 stub = rpc_grpc.HubServiceStub(grpc.insecure_channel(GRPC))

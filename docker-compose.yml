@@ -5,5 +5,9 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:4471:4471"
+    environment:
+      - BUNDLES_PATH=/data/bundles.json
     volumes:
-      - ./bundles.json:/app/bundles.json
+      - hyperpass-data:/data
+volumes:
+  hyperpass-data:
