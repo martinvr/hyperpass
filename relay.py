@@ -101,6 +101,12 @@ class Handler(SimpleHTTPRequestHandler):
             "base-uri 'none'; form-action 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        # Static files (hyperpass.js, auth.html) must revalidate every
+        # load. Without this, browsers heuristic-cache the SDK from
+        # Last-Modified and keep running the old version after a deploy.
+        # API responses already send no-store in send_json.
+        if not urlparse(self.path).path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
     def __init__(self, *a, **kw):
