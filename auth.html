@@ -120,6 +120,7 @@ The passphrase is never sent to the server.</p>
 into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
 <div id="confirmBox" style="display:none;background:#141a30;border:2px solid #ffd23f;border-radius:10px;padding:14px;margin:12px 0">
 <p id="confirmText" style="white-space:pre-wrap"></p>
+<div id="confirmScopes"></div>
 <button id="confirmYes">Yes, do it</button>
 <button id="confirmNo" class="secondary">Cancel</button>
 </div>
@@ -132,7 +133,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1135";
+const APP_VERSION = "v2026.12.16-1140";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -262,6 +263,60 @@ async function sdkApprove(app, scope, message) {
   } catch (e) {}
   return true;
 }
+// Consent with per-scope checkboxes. Returns the chosen scope list,
+// or null if the user cancels. Identity (FID, name, verified handle)
+// is the sign-in itself, so it is stated, not a checkbox.
+function askScopeConsent(app, scopes, labels) {
+  return new Promise(resolve => {
+    const box = $("confirmScopes");
+    box.innerHTML = "";
+    $("confirmText").textContent =
+      "Sign in to " + app + " as FID " + session.fid +
+      " on this device and browser.\n\n" +
+      app + " sees your FID, name, and verified X handle." +
+      (scopes.length
+        ? "\n\n" + app + " is requesting permission to do the following" +
+          " from this device and browser for 30 days, without asking" +
+          " again. Turn any of it off. If you give it less authority," +
+          " some of its capabilities may not work as expected." +
+          "\n\nApproving may ask for your passkey once, to authorize" +
+          " this device and browser. Revoke anytime in Settings."
+        : "");
+    const checks = scopes.map(scope => {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;gap:10px;align-items:center;" +
+        "padding:10px 12px;margin:8px 0;background:#0b0e1a;" +
+        "border:2px solid #2a3460;border-radius:10px;cursor:pointer";
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = true;
+      cb.style.cssText = "width:20px;height:20px;flex:none;accent-color:#ffd23f";
+      const text = document.createElement("span");
+      text.textContent = labels[scope] || scope;
+      row.appendChild(cb); row.appendChild(text);
+      box.appendChild(row);
+      return { scope, cb };
+    });
+    const yes = $("confirmYes"), no = $("confirmNo");
+    const sync = () => {
+      const n = checks.filter(c => c.cb.checked).length;
+      yes.textContent = !scopes.length ? "Sign in"
+        : n === scopes.length ? "Approve"
+        : n === 0 ? "Sign in only, no permissions"
+        : "Approve with fewer permissions";
+    };
+    checks.forEach(c => c.cb.onchange = sync);
+    sync();
+    $("confirmBox").style.display = "block";
+    $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
+    const done = value => {
+      $("confirmBox").style.display = "none";
+      box.innerHTML = ""; yes.textContent = "Yes, do it";
+      resolve(value);
+    };
+    yes.onclick = () => done(checks.filter(c => c.cb.checked).map(c => c.scope));
+    no.onclick = () => done(null);
+  });
+}
 async function handleSdkReq() {
   if (!sdkReq) return;
   if (!session || !session.fid) {
@@ -272,36 +327,40 @@ async function handleSdkReq() {
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
     const LABEL = { "cast.publish":"post casts", "cast.recast":"recast",
-      "reaction.like":"like", "cast.remove":"delete your casts",
+      "reaction.like":"like", "reaction.remove":"remove likes",
+      "cast.remove":"delete your casts",
       "link.follow":"follow", "link.unfollow":"unfollow",
       "profile.update":"update your profile" };
-    const can = scopes.map(x => LABEL[x] || x);
-    if (!(await sdkApprove(app, "identity.read",
-        "Sign in to " + app + " as FID " + session.fid + " on this device and browser." +
-        (can.length ? "\n\n" + app + " can " + can.join(", ") +
-          " from this device and browser for 30 days, without asking again. Revoke anytime in Settings." : "") +
-        "\n\n" + app + " sees your FID, name, and verified X handle.")))
-      return sdkReply(null, "user rejected");
+    // Consent is owed when sign-in is new here OR any requested scope
+    // is not already granted. A prior identity grant must never
+    // silently approve expanded scopes.
+    let chosen = scopes;
+    const needsConsent = !sdkGranted(app, "identity.read") ||
+      scopes.some(scope => !sdkGranted(app, scope));
+    if (needsConsent) {
+      if (SDK_IFRAME) return sdkReply(null, "consent-required");
+      chosen = await askScopeConsent(app, scopes, LABEL);
+      if (chosen === null) return sdkReply(null, "user rejected");
+    }
     try {
       const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
-      for (const scope of scopes)
+      grants[sdkGrantKey(app, "identity.read")] =
+        Date.now() + 30 * 24 * 3600 * 1000;
+      for (const scope of chosen)
         grants[sdkGrantKey(app, scope)] = Date.now() + 30 * 24 * 3600 * 1000;
       localStorage.setItem("hp-grants", JSON.stringify(grants));
     } catch (e) {}
     let profile = {};
     try { profile = (await relay("/api/profile?fid=" + session.fid)).profile || {}; } catch (e) {}
     let appSigner = null;
-    if (scopes.length) {
-      if (!(await requireCustody())) {
-        log("choose an account above to continue connecting " + app);
-        window.__sdkRetry = () => handleSdkReq();
-        return;
-      }
+    if (chosen.length) {
       const TYPE = { "cast.publish": 1, "cast.remove": 2, "reaction.like": 3,
         "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
         "link.unfollow": 6, "profile.update": 11 };
-      const typeScopes = [...new Set(scopes.map(x => TYPE[x]).filter(Boolean))];
+      const typeScopes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
       const cacheKey = "hp-app-signer:" + app + ":" + typeScopes.join(",");
+      // A live cached signer for exactly the chosen scopes needs no
+      // passkey. Custody is only for issuing a new signer.
       try {
         const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
         if (cached && cached.exp > Date.now() + 86400000) {
@@ -311,6 +370,11 @@ async function handleSdkReq() {
             verified: !!profile.twitter, appSigner: cached });
         }
       } catch (e) {}
+      if (!(await requireCustody())) {
+        log("choose an account above to continue connecting " + app);
+        window.__sdkRetry = () => handleSdkReq();
+        return;
+      }
       const seed = A.rand(32);
       const { pub } = await A.signerKeys(seed);
       const nonce = Math.floor(Date.now() / 1000);
@@ -325,7 +389,7 @@ async function handleSdkReq() {
         }
         throw e;
       }
-      appSigner = { seed: A.hex(seed), pub: A.hex(pub), scopes,
+      appSigner = { seed: A.hex(seed), pub: A.hex(pub), scopes: chosen,
         exp: Date.now() + 30 * 24 * 3600 * 1000 };
       try { localStorage.setItem(cacheKey, JSON.stringify(appSigner)); } catch (e) {}
     }
@@ -534,6 +598,8 @@ function setSession(s, how) {
 function askConfirm(message) {
   return new Promise(resolve => {
     $("confirmText").textContent = message;
+    $("confirmScopes").innerHTML = "";
+    $("confirmYes").textContent = "Yes, do it";
     $("confirmBox").style.display = "block";
     $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
     $("confirmYes").onclick = () => { $("confirmBox").style.display = "none"; resolve(true); };

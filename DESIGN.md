@@ -57,12 +57,20 @@ Relay is dumb: ciphertext bundles, signed message forwarding, public reads.
   request() approves then acts in the popup (cast, react, follow,
   remove, profile), and the card composer posts via #cast=.
   Target: request() authorizes, the app signer acts in the app.
-- Consent copy promises "Revoke anytime in Settings" (v1105+), but
-  no revoke UI or KEY_REMOVE builder exists yet. Permissions section
-  is owed, not optional: list signers with scopes and expiry, revoke
-  custody-signed from any device. FID 4294967451 already had 28 live
-  signers on Dec 16 from browser/device testing, all expiring
-  Jan 15, 2027. Signer sprawl is the same problem as passkey sprawl.
+- Permissions/revoke shipped v1120: Settings lists live signers with
+  scopes and expiry, revoke is custody-signed KEY_REMOVE from any
+  device. FID 4294967451 already had 28 live signers on Dec 16 from
+  browser/device testing, all expiring Jan 15, 2027. Signer sprawl
+  is the same problem as passkey sprawl.
+- Scope consent (Kevin, Dec 16): each requested permission is a
+  checkbox, on by default, user can turn any off; copy warns less
+  authority may break app capabilities. Only chosen scopes are
+  granted and issued. All off = sign-in only, no app signer, no
+  passkey. Consent is owed again whenever a requested scope is not
+  already granted; a prior identity grant never silently approves
+  expanded scopes. A live cached signer for exactly the chosen
+  scopes needs no passkey; custody is only for issuing a new signer.
+  Implemented v1140 (local, pending push at time of writing).
 - One thing at a time, completed setup disappears.
 - Errors where user is looking, never only log.
 - Copy names the action, no defensive explanations.
