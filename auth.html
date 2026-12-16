@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1295";
+const APP_VERSION = "v2026.12.16-1300";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -544,11 +544,11 @@ async function handleSdkReqInner() {
 }
 function showStep() {
   const accountMode = location.hash.includes("account=1");
-  const stage = sdkStage === "consent" ? "none"
+  const stage = session && !session.fid ? "stepRegister"
+    : sdkStage === "consent" ? "none"
     : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
     : sdkReq ? "stepStart"
     : !session ? "stepStart"
-    : !session.fid ? "stepRegister"
     : accountMode ? "stepKeys"
     : !profileDone ? "stepProfile" : "stepHome";
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
@@ -565,7 +565,9 @@ function showStep() {
   if (sdkReq) {
     $("authHeadline").textContent =
       "Connect " + String(sdkReq.app || "app").slice(0, 64);
-    $("authIntro").textContent = sdkStage === "consent"
+    $("authIntro").textContent = session && !session.fid
+      ? "Your passkey and keys are ready. Register to mint your FID, then connect."
+      : sdkStage === "consent"
       ? "Choose what " + String(sdkReq.app || "this app").slice(0, 64) + " can do."
       : sdkStage === "passkey"
       ? "Your passkey unlocks custody to issue the app signer you just approved."
