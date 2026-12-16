@@ -159,6 +159,25 @@ class Handler(SimpleHTTPRequestHandler):
                     if e.code() == grpc.StatusCode.NOT_FOUND:
                         return self.send_json(404, {"error": "cast not found yet"})
                     raise
+            if u.path == "/api/casts":
+                req = rr.CastsByParentRequest(page_size=50, reverse=True)
+                if q.get("parentUrl"):
+                    req.parent_url = q["parentUrl"][0]
+                elif q.get("parentFid") and q.get("parentHash"):
+                    req.parent_cast_id.fid = int(q["parentFid"][0])
+                    req.parent_cast_id.hash = bytes.fromhex(q["parentHash"][0].replace("0x", ""))
+                else:
+                    return self.send_json(400, {"error": "parentUrl or parentFid+parentHash required"})
+                r = stub.GetCastsByParent(req, timeout=15)
+                casts = []
+                for m in r.messages:
+                    b = m.data.cast_add_body
+                    casts.append({"fid": str(m.data.fid), "hash": m.hash.hex(),
+                        "text": b.text, "timestamp": m.data.timestamp,
+                        "parentFid": str(b.parent_cast_id.fid) if b.HasField("parent_cast_id") else None,
+                        "parentHash": b.parent_cast_id.hash.hex() if b.HasField("parent_cast_id") else None,
+                        "parentUrl": b.parent_url or None})
+                return self.send_json(200, {"casts": casts})
             if u.path == "/api/profile":
                 fid = int(q["fid"][0])
                 r = stub.GetUserDataByFid(rr.FidRequest(fid=fid), timeout=15)

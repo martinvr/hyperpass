@@ -101,6 +101,11 @@ to a consent popup. Errors reject with an Error.
 | `link.follow` | `targetFid` | `{ hash, fid }` |
 | `link.unfollow` | `targetFid` | `{ hash, fid }` |
 
+Reads: `await Hyperpass.casts({ parentUrl })` or
+`Hyperpass.casts({ parentFid, parentHash })` returns reply casts
+`[{ fid, hash, text, timestamp, parentFid, parentHash, parentUrl }]`,
+newest first, no popup. Relay endpoint: `GET /api/casts`.
+
 Notes for agents integrating this:
 
 - Username, twitter, and github are claim fields owned by verification

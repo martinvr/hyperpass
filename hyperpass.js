@@ -130,6 +130,14 @@
         return s && s.origin === origin ? s.identity : null;
       } catch (e) { return null; }
     },
+    async casts(opts) {
+      const q = new URLSearchParams();
+      if (opts && opts.parentUrl) q.set("parentUrl", opts.parentUrl);
+      if (opts && opts.parentFid) { q.set("parentFid", opts.parentFid); q.set("parentHash", opts.parentHash); }
+      const r = await fetch(origin + "/api/casts?" + q.toString());
+      if (!r.ok) throw new Error("casts read failed");
+      return (await r.json()).casts || [];
+    },
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} },
     async connect(opts) {
       const identity = await request({ type: "identity.read",
