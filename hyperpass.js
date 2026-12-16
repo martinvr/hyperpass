@@ -239,19 +239,33 @@
         };
         const load = async () => {
           let casts = await window.Hyperpass.casts({ parentUrl }).catch(() => []);
-          if (casts.length) {
-            const root = casts[casts.length - 1];
-            const replies = await window.Hyperpass.casts(
-              { parentFid: root.fid, parentHash: root.hash }).catch(() => []);
-            casts = casts.concat(replies);
+          const seen = new Set(casts.map(c => c.hash));
+          let frontier = casts.slice();
+          for (let depth = 0; depth < 5 && frontier.length; depth++) {
+            const next = [];
+            for (const parent of frontier) {
+              const replies = await window.Hyperpass.casts(
+                { parentFid: parent.fid, parentHash: parent.hash }).catch(() => []);
+              for (const r of replies) if (!seen.has(r.hash)) {
+                seen.add(r.hash); casts.push(r); next.push(r);
+              }
+            }
+            frontier = next;
           }
           list.innerHTML = casts.length ? "" : "<p>No comments yet.</p>";
           const sorted = casts.slice().sort((a, b) => a.timestamp - b.timestamp);
           for (const c of sorted) {
             const d = document.createElement("div");
-            const isReply = !!c.parentHash;
-            d.style.cssText = "padding:8px 0;border-bottom:1px solid var(--hyperpass-border,#ddd)" +
-              (isReply ? ";margin-left:24px" : "");
+            const depthOf = cast => {
+              let dpt = 0, cur = cast;
+              while (cur && cur.parentHash && dpt < 5) {
+                cur = casts.find(x => x.hash === cur.parentHash);
+                if (cur) dpt++;
+              }
+              return dpt;
+            };
+            d.style.cssText = "padding:8px 0;border-bottom:1px solid var(--hyperpass-border,#ddd);margin-left:" +
+              (depthOf(c) * 24) + "px";
             const who = document.createElement("b"); who.textContent = "FID " + c.fid;
             const avatar = document.createElement("img");
             avatar.style.cssText = "width:28px;height:28px;border-radius:50%;vertical-align:middle;margin-right:8px;object-fit:cover";
