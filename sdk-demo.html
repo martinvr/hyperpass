@@ -4,6 +4,11 @@
 <style>body{font-family:monospace;background:#0b0f1e;color:#eef1ff;padding:24px;max-width:720px;margin:auto}
 button{background:#ffd23f;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;margin:6px 6px 6px 0;cursor:pointer}
 button.secondary{background:#1a2242;color:#eef1ff}
+button:disabled{opacity:.6;cursor:wait}
+button .spin{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:hp-spin .7s linear infinite;vertical-align:-2px}
+@keyframes hp-spin{to{transform:rotate(360deg)}}
+button.ok{background:#2e9e5b!important;color:#fff}
+button.fail{background:#c0392b!important;color:#fff}
 input,textarea{width:100%;box-sizing:border-box;padding:10px;margin:4px 0;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:8px;font:inherit}
 pre{background:#141a30;padding:14px;border-radius:10px;white-space:pre-wrap}
 .card{background:#111830;border-radius:12px;padding:16px;margin:14px 0}
@@ -48,7 +53,21 @@ Hyperpass.configure({ origin: location.origin });
 const $ = id => document.getElementById(id);
 const out = m => $("out").textContent = typeof m === "string" ? m : JSON.stringify(m, null, 2);
 let lastCast = null;
-async function run(fn) { try { out(await fn()); } catch (e) { out("error: " + e.message); } }
+async function run(btn, fn) {
+  const label = btn.textContent;
+  btn.disabled = true; btn.classList.remove("ok", "fail");
+  btn.innerHTML = '<span class="spin"></span>' + label;
+  try {
+    const r = await fn(); out(r);
+    btn.classList.add("ok"); btn.textContent = "✓ " + label;
+  } catch (e) {
+    out("error: " + e.message);
+    btn.classList.add("fail"); btn.textContent = "✗ " + label;
+  } finally {
+    setTimeout(() => { btn.disabled = false; btn.classList.remove("ok", "fail");
+      btn.textContent = label; renderSession(); }, 1600);
+  }
+}
 function renderSession() {
   const s = Hyperpass.session();
   $("connect").textContent = s
@@ -78,45 +97,45 @@ function showInFeed(cast, label) {
     $("feed").innerHTML;
   $("actions").style.display = "block";
 }
-$("connect").onclick = () => run(async () => {
+$("connect").onclick = function () { run(this, async () => {
   if (Hyperpass.session()) { Hyperpass.disconnect(); renderSession(); return "disconnected"; }
   const id = await Hyperpass.connect({ app: "sdk-demo", scopes: ["cast.publish", "cast.recast",
     "reaction.like", "reaction.remove", "link.follow", "link.unfollow", "profile.update"] });
   renderSession(); return id;
-});
-$("saveProfile").onclick = () => run(async () => {
+}); };
+$("saveProfile").onclick = function () { run(this, async () => {
   const r = await Hyperpass.request({ type: "profile.update", app: "sdk-demo",
     displayName: $("displayName").value, bio: $("bio").value,
     pfp: $("pfp").value, url: $("url").value });
   loadProfile(); return r;
-});
-$("cast").onclick = () => run(async () => {
+}); };
+$("cast").onclick = function () { run(this, async () => {
   lastCast = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo", text: $("castText").value });
   $("castText").value = "";
   showInFeed(lastCast, "cast");
   return lastCast;
-});
-$("like").onclick = () => run(() => Hyperpass.request({ type: "reaction.like", app: "sdk-demo",
+}); };
+$("like").onclick = function () { run(this, () => Hyperpass.request({ type: "reaction.like", app: "sdk-demo",
   targetFid: lastCast.fid, targetHash: lastCast.hash }));
-$("recast").onclick = () => run(() => Hyperpass.request({ type: "cast.recast", app: "sdk-demo",
+$("recast").onclick = function () { run(this, () => Hyperpass.request({ type: "cast.recast", app: "sdk-demo",
   targetFid: lastCast.fid, targetHash: lastCast.hash }));
-$("reply").onclick = () => run(async () => {
+$("reply").onclick = function () { run(this, async () => {
   const r = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo",
     text: $("replyText").value, parentFid: lastCast.fid, parentHash: lastCast.hash });
   $("replyText").value = "";
   showInFeed({ ...r, nested: "replying to: " + lastCast.text }, "reply");
   return r;
-});
-$("quote").onclick = () => run(async () => {
+}); };
+$("quote").onclick = function () { run(this, async () => {
   const r = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo",
     text: $("quoteText").value, quoteFid: lastCast.fid, quoteHash: lastCast.hash });
   $("quoteText").value = "";
   showInFeed({ ...r, nested: "quoting: " + lastCast.text }, "quote");
   return r;
-});
-$("follow").onclick = () => run(() => Hyperpass.request({ type: "link.follow", app: "sdk-demo",
+}); };
+$("follow").onclick = function () { run(this, () => Hyperpass.request({ type: "link.follow", app: "sdk-demo",
   targetFid: Number($("targetFid").value) }));
-$("unfollow").onclick = () => run(() => Hyperpass.request({ type: "link.unfollow", app: "sdk-demo",
+$("unfollow").onclick = function () { run(this, () => Hyperpass.request({ type: "link.unfollow", app: "sdk-demo",
   targetFid: Number($("targetFid").value) }));
 renderSession();
 </script></body></html>

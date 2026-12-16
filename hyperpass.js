@@ -37,7 +37,10 @@
       const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
       const frame = document.createElement("iframe");
       frame.style.display = "none";
-      const timer = setTimeout(() => { cleanup(); reject(new Error("consent-required")); }, 6000);
+      // Consent/unlock replies come back immediately; this timeout only
+      // guards a hung frame. It must outlast a slow submit, or the popup
+      // fallback would repeat an action that already landed.
+      const timer = setTimeout(() => { cleanup(); reject(new Error("consent-required")); }, 45000);
       function cleanup() { clearTimeout(timer); pending.delete(id); frame.remove(); }
       pending.set(id, {
         resolve: v => { cleanup(); resolve(v); },

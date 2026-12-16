@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1620";
+const APP_VERSION = "v2026.12.15-1630";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -651,6 +651,9 @@ $("cast").onclick = async () => {
       ...(pendingParent || {}) });
     const r = await submit(c.message);
     log("cast submitted, hash " + r.hash + "; reading back...");
+    // SDK callers get their answer on submit. Waiting for read-back here
+    // risks the SDK timing out and repeating the cast via the popup.
+    if (sdkReq) { sdkReply({ hash: r.hash, text, fid: session.fid }); return; }
     for (let i = 0; i < 60; i++) {
       await sleep(1000);
       try {
