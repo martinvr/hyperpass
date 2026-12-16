@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1290";
+const APP_VERSION = "v2026.12.16-1295";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -275,11 +275,12 @@ function askScopeConsent(app, scopes, labels) {
       " on this device and browser.\n\n" +
       app + " sees your FID, name, and verified X handle." +
       (scopes.length
-        ? "\n\n" + app + " is requesting permission to do the following" +
-          " from this device and browser, without asking" +
-          " again. Turn any of it off. If you give it less authority," +
-          " some of its capabilities may not work as expected." +
-          "\n\nNext, your passkey authorizes this device and browser." +
+        ? "\n\nAllow silent signing from " + app + " on this device" +
+          " and browser for the actions below. You will still start" +
+          " each action there; Hyperpass will not ask for your passkey" +
+          " again until the time you choose ends. Turn any action off" +
+          " and it may not work there." +
+          "\n\nNext, your passkey authorizes silent signing." +
           " Revoke anytime in Settings."
         : "");
     const checks = scopes.map(scope => {
@@ -299,7 +300,7 @@ function askScopeConsent(app, scopes, labels) {
     let chosenDays = 30;
     if (scopes.length) {
       const dur = document.createElement("div");
-      dur.innerHTML = "<p><b>For how long?</b></p>";
+      dur.innerHTML = "<p><b>Ask for passkey again after</b></p>";
       const row = document.createElement("div");
       row.style.cssText = "display:flex;gap:8px;margin:8px 0";
       for (const days of [1, 7, 30]) {
@@ -317,9 +318,9 @@ function askScopeConsent(app, scopes, labels) {
     const sync = () => {
       const n = checks.filter(c => c.cb.checked).length;
       yes.textContent = !scopes.length ? "Sign in"
-        : n === scopes.length ? "Approve permissions"
-        : n === 0 ? "Sign in only, no permissions"
-        : "Approve fewer permissions";
+        : n === scopes.length ? "Allow silent signing"
+        : n === 0 ? "Sign in only"
+        : "Allow fewer actions";
     };
     checks.forEach(c => c.cb.onchange = sync);
     sync();
