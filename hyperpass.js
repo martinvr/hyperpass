@@ -85,6 +85,7 @@
       signerPub: pub, fid, text: String(req.text || "").slice(0, 320),
       ...(req.parentFid ? { parentFid: BigInt(req.parentFid), parentHash: req.parentHash } : {}),
       ...(req.parentUrl ? { parentUrl: req.parentUrl } : {}),
+      ...(req.embedUrl ? { embedUrl: req.embedUrl } : {}),
       ...(req.quoteFid ? { quoteFid: BigInt(req.quoteFid), quoteHash: req.quoteHash } : {}) });
     else if (req.type === "reaction.like" || req.type === "cast.recast" || req.type === "reaction.remove")
       built = await H.buildReaction({ signerSeed: seed, signerPub: pub, fid,
@@ -186,15 +187,26 @@
           try {
             if (!window.Hyperpass.session())
               await window.Hyperpass.connect({ app: opts.app, scopes: ["cast.publish"] });
+            const existing = await window.Hyperpass.casts({ parentUrl }).catch(() => []);
+            const root = existing.length ? existing[existing.length - 1] : null;
             await window.Hyperpass.request({ type: "cast.publish", app: opts.app,
-              text: box.value.trim(), parentUrl });
+              text: box.value.trim(),
+              ...(root ? { parentFid: root.fid, parentHash: root.hash }
+                       : { parentUrl }),
+              embedUrl: opts.embedUrl || location.href });
             box.value = ""; await load();
           } catch (e) { post.textContent = "Failed, retry"; }
           post.disabled = false;
           if (post.textContent === "Posting...") post.textContent = "Post comment";
         };
         const load = async () => {
-          const casts = await window.Hyperpass.casts({ parentUrl }).catch(() => []);
+          let casts = await window.Hyperpass.casts({ parentUrl }).catch(() => []);
+          if (casts.length) {
+            const root = casts[casts.length - 1];
+            const replies = await window.Hyperpass.casts(
+              { parentFid: root.fid, parentHash: root.hash }).catch(() => []);
+            casts = casts.concat(replies);
+          }
           list.innerHTML = casts.length ? "" : "<p>No comments yet.</p>";
           for (const c of casts.slice().reverse()) {
             const d = document.createElement("div");
