@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1205";
+const APP_VERSION = "v2026.12.16-1210";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1088,10 +1088,30 @@ async function loadSigners() {
     const now = Math.floor(Date.now()/1000);
     const live = (r.signers||[]).filter(x => !x.expiresAt || x.expiresAt > now);
     el.innerHTML = live.length ? "" : "No active app signers.";
+    const WORD = {1:"cast",2:"delete",3:"like/recast",4:"unlike",5:"follow",6:"unfollow",11:"profile",12:"verify"};
+    const mine = session.signerPub ? A.hex(session.signerPub) : "";
+    if (live.length > 1) {
+      const all = document.createElement("button");
+      all.textContent = "Revoke all except this device";
+      all.onclick = async () => {
+        if (!(await requireCustody())) return;
+        for (const sg of live) {
+          if (sg.key === mine) continue;
+          await submit((await H.buildKeyRemove({ custodyPriv: session.custodyPriv,
+            signerSeed: session.signerSeed, signerPub: session.signerPub,
+            fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+          await sleep(1100);
+        }
+        loadSigners();
+      };
+      el.appendChild(all);
+    }
     for (const sg of live) {
       const row = document.createElement("div");
       const exp = sg.expiresAt ? new Date(sg.expiresAt*1000).toLocaleDateString() : "no expiry";
-      row.textContent = sg.key.slice(0,10) + "… scopes " + (sg.scopes||[]).join(",") + " until " + exp + " ";
+      row.textContent = (sg.key === mine ? "This device · " : "") +
+        sg.key.slice(0,10) + "… " + (sg.scopes||[]).map(x=>WORD[x]||x).join(", ") +
+        " until " + exp + " ";
       const b = document.createElement("button");
       b.textContent = "Revoke"; b.className = "secondary";
       b.style.cssText = "width:auto;padding:6px 12px";
