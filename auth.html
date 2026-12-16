@@ -134,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1210";
+const APP_VERSION = "v2026.12.16-1215";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1088,7 +1088,7 @@ async function loadSigners() {
     const now = Math.floor(Date.now()/1000);
     const live = (r.signers||[]).filter(x => !x.expiresAt || x.expiresAt > now);
     el.innerHTML = live.length ? "" : "No active app signers.";
-    const WORD = {1:"cast",2:"delete",3:"like/recast",4:"unlike",5:"follow",6:"unfollow",11:"profile",12:"verify"};
+    const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow people",6:"unfollow people",11:"edit profile",12:"verify accounts"};
     const mine = session.signerPub ? A.hex(session.signerPub) : "";
     if (live.length > 1) {
       const all = document.createElement("button");
