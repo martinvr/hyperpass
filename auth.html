@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
+<link rel="icon" href="/player.png">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hypersnap Auth — signer origin prototype</title>
 <style>
@@ -134,7 +135,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1300";
+const APP_VERSION = "v2026.12.16-1305";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1527,7 +1528,7 @@ try {
     log("session restored, no passkey needed");
   } else if (saved) localStorage.removeItem("hs-session");
 } catch (e) {}
-if (!session) handleSdkReq();
+handleSdkReq();
 
 showStep();
 if (sdkReq && sdkReq.type === "identity.read" && !session) {
