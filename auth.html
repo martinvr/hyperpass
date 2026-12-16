@@ -114,7 +114,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1650";
+const APP_VERSION = "v2026.12.15-1660";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -998,6 +998,7 @@ try {
     const rec = JSON.parse(atob(raw));
     if (rec.custody && rec.recoverySealed) {
       save(rec);
+      localStorage.removeItem("hs-session");
       history.replaceState(null, "", location.pathname);
       log("bundle imported from QR for FID " + (rec.fid || "pending"));
       log("unlock with your recovery code below, then create a passkey on this device");
@@ -1008,7 +1009,9 @@ readPendingCast();
 readSdkReq();
 try {
   const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
-  if (saved && saved.exp > Date.now()) {
+  const bundleRec = load();
+  if (saved && saved.exp > Date.now() &&
+      (!bundleRec || bundleRec.custody === saved.custody)) {
     setSession({ custodyPriv: null,
       signerSeed: A.unhex(saved.signerSeed), custody: saved.custody,
       signerPub: A.unhex(saved.signerPub), fid: saved.fid }, "restore");
