@@ -19,7 +19,19 @@
     pending.delete(d.id);
     if (d.error) reject(new Error(d.error)); else resolve(d.result);
   });
+  function hostTheme() {
+    const cs = getComputedStyle(document.documentElement);
+    const v = n => cs.getPropertyValue(n).trim() || undefined;
+    return { bg: v("--hyperpass-bg"), fg: v("--hyperpass-fg"),
+      surface: v("--hyperpass-surface"), border: v("--hyperpass-border"),
+      radius: v("--hyperpass-radius"), font: v("--hyperpass-font") };
+  }
+  function emitChange() {
+    window.dispatchEvent(new CustomEvent("hyperpass-change",
+      { detail: { session: window.Hyperpass.session() } }));
+  }
   function payloadFor(req, id) {
+    req = { ...req, theme: req.theme || hostTheme() };
     return btoa(JSON.stringify({ ...req, id }))
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
@@ -238,6 +250,11 @@
       };
       if (document.body) mount();
       else document.addEventListener("DOMContentLoaded", mount);
+    },
+    onChange(fn) {
+      const h = e => fn(e.detail.session);
+      window.addEventListener("hyperpass-change", h);
+      return () => window.removeEventListener("hyperpass-change", h);
     },
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} },
     async connect(opts) {

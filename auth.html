@@ -119,7 +119,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1690";
+const APP_VERSION = "v2026.12.15-1700";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -168,6 +168,18 @@ function readSdkReq() {
   try {
     const raw = location.hash.slice(5).replace(/-/g, "+").replace(/_/g, "/");
     sdkReq = JSON.parse(atob(raw));
+    if (sdkReq.theme) {
+      const t = sdkReq.theme, r = document.documentElement.style;
+      if (t.surface) document.body.style.background = t.surface;
+      if (t.fg) document.body.style.color = t.fg;
+      if (t.font) document.body.style.fontFamily = t.font;
+      const st = document.createElement("style");
+      st.textContent =
+        (t.bg ? "button{background:" + t.bg + ";color:" + (t.fg || "#fff") + "}" : "") +
+        (t.radius ? "button,input{border-radius:" + t.radius + "}" : "") +
+        (t.border ? "button.secondary{border-color:" + t.border + "}" : "");
+      document.head.appendChild(st);
+    }
     history.replaceState(null, "", location.pathname);
   } catch (e) { sdkReq = null; }
 }

@@ -104,7 +104,11 @@ to a consent popup. Errors reject with an Error.
 Theming: SDK elements inherit host font and colors via CSS variables
 `--hyperpass-bg`, `--hyperpass-fg`, `--hyperpass-surface`,
 `--hyperpass-border`, `--hyperpass-radius`, `--hyperpass-font`.
-Set them on `:root` or the mount element. The popup is consent only;
+Set them on `:root` or the mount element. The popup reads the same variables from the host page and themes itself.
+Headless: skip button()/comments(), render your own UI from
+`Hyperpass.session()`, `Hyperpass.connect()`, `Hyperpass.disconnect()`,
+and `Hyperpass.onChange(session => ...)` for state updates.
+The popup is consent only;
 composing happens in the host page.
 
 Comments widget: `Hyperpass.comments({ el: "#comments", app: "my-site" })`
