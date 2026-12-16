@@ -324,6 +324,11 @@
       window.addEventListener("hyperpass-change", h);
       return () => window.removeEventListener("hyperpass-change", h);
     },
+    account() {
+      const w = window.open(ORIGIN + "/auth.html#account=1", "hyperpass-account",
+        "width=480,height=760");
+      return w;
+    },
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
     async connect(opts) {
       const identity = await request({ type: "identity.read",

@@ -25,7 +25,7 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <p id="statusLine" style="background:#141a30;border-radius:10px;padding:10px 14px;color:#ffd23f"></p>
 <div id="stepStart">
 <p id="startTitle"><b>Step 1 of 4: your passkey</b> (one time)</p>
-<button id="unlock">Unlock with passkey</button>
+<button id="unlock">Continue with passkey</button>
 <button id="create" class="secondary">Create passkey + new account</button>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
@@ -52,8 +52,8 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <button id="profile" class="secondary" disabled>Save profile</button>
 </div>
 <div id="stepHome" style="display:none">
-<p><b>What do you want to do?</b></p>
-<button id="menuCast">Cast</button>
+<p><b>Your account</b></p>
+<button id="menuCast" class="secondary">Cast</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
 <button id="menuKeys" class="secondary">Settings</button>
 <p id="xVerifiedNote" style="display:none;color:#7ee2a0"></p>
@@ -97,8 +97,7 @@ no server record, anyone can re-check it.</p>
 <button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#ff7b7b;border:2px solid #ff5d73;border-radius:10px"></textarea>
-<p><b>Move to another device</b><br>
-Scan the QR with the other device, then enter your recovery code there.</p>
+<p><b>Move to another device</b><br>Scan QR, approve on this device, create passkey there. Same laptop incognito: just Continue with passkey, bundle is fetched for that passkey. Bundle file is encrypted backup: save it in password manager or files, import under Other ways in if passkey and recovery both fail.</p>
 <button id="showQr" class="secondary">Show QR for another device</button>
 <div id="qrBox" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center"></div>
 <button id="downloadBundle" class="secondary">Show encrypted bundle</button>
@@ -131,7 +130,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1760";
+const APP_VERSION = "v2026.12.16-0900";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -392,7 +391,7 @@ function showStep() {
                     "stepCast","stepVerify","stepKeys","stepPairDone"])
     $(id).style.display = id === stage ? "block" : "none";
   const hasBundle = !!load();
-  $("unlock").style.display = hasBundle ? "block" : "none";
+  $("unlock").style.display = "block";
   $("create").className = hasBundle ? "secondary" : "";
   $("startTitle").innerHTML = sdkReq
     ? "<b>Confirm it's you</b>"
@@ -411,7 +410,7 @@ function showStep() {
       : "This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.";
   }
   $("startHint").textContent = hasBundle ? ""
-    : "No account on this device yet. Create one, or import a bundle below.";
+    : "Already have an account? Continue with passkey finds it on this device, even in incognito. New here? Create one below.";
   $("statusLine").textContent = !session ? "Not signed in"
     : !session.fid ? "Keys ready. One step left: register."
     : "Signed in as FID " + session.fid;
@@ -450,7 +449,8 @@ function setSession(s, how) {
   if (!s) profileDone = false;
   showStep();
   applyPendingCast();
-  if (s && s.fid) { refreshProfile(); handleSdkReq(); }
+  if (s && s.fid) { refreshProfile(); handleSdkReq();
+    if (location.hash.includes("account=1")) { $("menuCast").style.display="none"; showPanel("stepKeys"); } }
 
   $("register").disabled = !(s && !s.fid);
   $("cast").disabled = !(s && s.fid);
