@@ -138,6 +138,30 @@
       if (!r.ok) throw new Error("casts read failed");
       return (await r.json()).casts || [];
     },
+    button(opts) {
+      const mount = () => {
+        if (document.getElementById("hyperpass-btn")) return;
+        const b = document.createElement("button");
+        b.id = "hyperpass-btn";
+        b.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;" +
+          "padding:12px 18px;border-radius:999px;border:0;cursor:pointer;" +
+          "background:#111827;color:#fff;font:600 15px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.25)";
+        const render = () => {
+          const s = window.Hyperpass.session();
+          b.textContent = s ? ("FID " + s.fid) : "Connect with Hyperpass";
+        };
+        b.onclick = async () => {
+          if (window.Hyperpass.session()) return;
+          b.disabled = true; b.textContent = "Connecting...";
+          try { await window.Hyperpass.connect(opts || {}); } catch (e) {}
+          b.disabled = false; render();
+        };
+        render();
+        document.body.appendChild(b);
+      };
+      if (document.body) mount();
+      else document.addEventListener("DOMContentLoaded", mount);
+    },
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} },
     async connect(opts) {
       const identity = await request({ type: "identity.read",
