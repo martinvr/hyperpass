@@ -18,7 +18,7 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
 .feed-cast .nested{border-left:3px solid #2a3460;padding:6px 10px;margin:6px 0;color:#c6cbf0}</style></head>
 <body><h1>Hyperpass SDK demo</h1>
 <p>Static page, no backend. One script tag.</p>
-<button id="connect">Connect</button>
+<span id="hpbar"></span>
 
 <div class="card"><h2>Profile</h2>
 <div id="profileView">not connected</div>
@@ -70,10 +70,8 @@ async function run(btn, fn) {
 }
 function renderSession() {
   const s = Hyperpass.session();
-  $("connect").textContent = s
-    ? "Disconnect FID " + s.fid + (s.handle ? " (@" + s.handle + ")" : "")
-    : "Connect";
   if (s) loadProfile();
+  else { $("profileView").textContent = "not connected"; $("actions").style.display = "none"; }
 }
 async function loadProfile() {
   const s = Hyperpass.session(); if (!s) return;
@@ -97,12 +95,10 @@ function showInFeed(cast, label) {
     $("feed").innerHTML;
   $("actions").style.display = "block";
 }
-$("connect").onclick = function () { run(this, async () => {
-  if (Hyperpass.session()) { Hyperpass.disconnect(); renderSession(); return "disconnected"; }
-  const id = await Hyperpass.connect({ app: "sdk-demo", scopes: ["cast.publish", "cast.recast",
-    "reaction.like", "reaction.remove", "link.follow", "link.unfollow", "profile.update"] });
-  renderSession(); return id;
-}); };
+Hyperpass.bar({ el: $("hpbar"), app: "sdk-demo",
+  scopes: ["cast.publish","cast.recast","reaction.like","cast.remove","link.follow","link.unfollow","profile.update"] });
+Hyperpass.onChange(renderSession);
+renderSession();
 $("saveProfile").onclick = function () { run(this, async () => {
   const r = await Hyperpass.request({ type: "profile.update", app: "sdk-demo",
     displayName: $("displayName").value, bio: $("bio").value,

@@ -57,6 +57,27 @@ Hyperpass.configure({ origin: "https://pass.example.com" });
 
 Demo exercising every call: https://auth.castrater.xyz/sdk-demo.html
 
+### Standard bar: Connect / Disconnect + Settings
+
+Most apps should not hand-roll connect state. `Hyperpass.bar` is the
+standard flow, and the demo page uses it exactly as any app would:
+
+```js
+Hyperpass.bar({
+  el: document.getElementById("hpbar"),
+  app: "my-game",
+  scopes: ["cast.publish", "reaction.like", "link.follow"],
+  sections: ["account", "security", "move"], // optional, default all
+});
+```
+
+Disconnected it renders Connect alone. Connected it renders
+Disconnect + Settings, nothing else. Settings opens the account
+panel (`Hyperpass.account({ sections })`), host-themed via the CSS
+variables below, with a Close affordance and no cast composer.
+Section names are `account`, `security`, and `move`; omit one to
+hide it. Disconnect is immediate, no confirmation modal.
+
 ### Connect and delegated app signers
 
 ```js
@@ -69,9 +90,13 @@ const id = await Hyperpass.connect({
 
 Connect opens the Hyperpass popup once. The user approves the app and
 scopes, unlocks custody with their passkey, and the popup issues a
-**delegated app signer**: a fresh Ed25519 keypair generated in the
+**delegated app signer**: an Ed25519 keypair generated in the
 browser, authorized by the custody key via gasless KEY_ADD with only
-the approved message-type scopes and a 30-day expiry. The signer seed
+the approved message-type scopes and a 30-day expiry. The app signer
+is cached per app + scopes and reused until near expiry, so
+reconnecting does not issue another KEY_ADD (Hypersnap rate-limits
+KEY_ADD to 1/min/FID); only a first grant, a scope change, or an
+expired signer needs a new one. The signer seed
 is returned to the app and stored by the SDK in the app origin's
 localStorage. The Hyperpass server never sees it; it only relays
 signed messages. After connect, granted actions sign directly in the
@@ -109,7 +134,7 @@ Theming: SDK elements inherit host font and colors via CSS variables
 `--hyperpass-bg`, `--hyperpass-fg`, `--hyperpass-surface`,
 `--hyperpass-border`, `--hyperpass-radius`, `--hyperpass-font`.
 Set them on `:root` or the mount element. The popup reads the same variables from the host page and themes itself.
-Headless: skip button()/comments(), render your own UI from
+Headless: skip bar()/comments(), render your own UI from
 `Hyperpass.session()`, `Hyperpass.connect()`, `Hyperpass.disconnect()`,
 and `Hyperpass.onChange(session => ...)` for state updates.
 The popup is consent only;

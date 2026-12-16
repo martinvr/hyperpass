@@ -324,8 +324,40 @@
       window.addEventListener("hyperpass-change", h);
       return () => window.removeEventListener("hyperpass-change", h);
     },
-    account() {
-      const w = window.open(ORIGIN + "/auth.html#account=1", "hyperpass-account",
+    bar(opts) {
+      opts = opts || {};
+      const host = opts.el || document.body;
+      const wrap = document.createElement("span");
+      wrap.style.cssText = "display:inline-flex;gap:8px;align-items:center";
+      const main = document.createElement("button");
+      const settings = document.createElement("button");
+      settings.textContent = "Settings";
+      const style = "padding:8px 12px;border:1px solid var(--hyperpass-border,#ddd);" +
+        "background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#111);" +
+        "border-radius:var(--hyperpass-radius,6px);font:14px system-ui;cursor:pointer";
+      main.style.cssText = style; settings.style.cssText = style;
+      const render = sess => {
+        main.textContent = sess ? "Disconnect" : "Connect";
+        settings.style.display = sess ? "" : "none";
+      };
+      render(window.Hyperpass.session());
+      window.Hyperpass.onChange(render);
+      main.onclick = async () => {
+        if (window.Hyperpass.session()) { window.Hyperpass.disconnect(); return; }
+        main.disabled = true; main.textContent = "Connecting…";
+        try { await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [] }); }
+        catch (e) {}
+        main.disabled = false; render(window.Hyperpass.session());
+      };
+      settings.onclick = () => window.Hyperpass.account({ sections: opts.sections });
+      wrap.append(main, settings);
+      host.appendChild(wrap);
+      return wrap;
+    },
+    account(opts) {
+      const theme = btoa(JSON.stringify(hostTheme())).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+      const secs = opts && opts.sections ? "&sections=" + opts.sections.join(",") : "";
+      const w = window.open(origin + "/auth.html#account=1&theme=" + theme + secs, "hyperpass-account",
         "width=480,height=760");
       return w;
     },
@@ -348,7 +380,11 @@
         if (!r.ok) throw new Error("profile read failed");
         return { fid: req.fid, profile: (await r.json()).profile || {} };
       }
-      return request(req);
+      // Authorize only: popup grants signer, app executes direct.
+      await window.Hyperpass.connect({ app: req.app, scopes: [req.type] });
+      const retry = await directRequest(req).catch(() => null);
+      if (retry) return retry;
+      throw new Error("authorization granted, action failed");
     },
   };
 })();
