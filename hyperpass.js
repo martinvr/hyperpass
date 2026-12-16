@@ -221,7 +221,7 @@
             casts = casts.concat(replies);
           }
           list.innerHTML = casts.length ? "" : "<p>No comments yet.</p>";
-          const sorted = casts.slice().sort((a, b) => b.timestamp - a.timestamp);
+          const sorted = casts.slice().sort((a, b) => a.timestamp - b.timestamp);
           for (const c of sorted) {
             const d = document.createElement("div");
             const isReply = !!c.parentHash;
@@ -238,7 +238,11 @@
             }).catch(() => {});
             const when = document.createElement("span");
             when.style.cssText = "opacity:.6;font-size:.85em;margin-left:8px";
-            when.textContent = new Date((c.timestamp + 1609459200) * 1000).toLocaleString();
+            const secs = Math.max(0, Date.now() / 1000 - (c.timestamp + 1609459200));
+            when.textContent = secs < 60 ? "just now" :
+              secs < 3600 ? Math.floor(secs / 60) + "m ago" :
+              secs < 86400 ? Math.floor(secs / 3600) + "h ago" :
+              new Date((c.timestamp + 1609459200) * 1000).toLocaleDateString();
             const txt = document.createElement("div");
             txt.textContent = c.text.replace(/https?:\/\/\S+/g, "[external link]");
             d.append(avatar, who, when, txt); list.appendChild(d);
