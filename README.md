@@ -101,6 +101,12 @@ to a consent popup. Errors reject with an Error.
 | `link.follow` | `targetFid` | `{ hash, fid }` |
 | `link.unfollow` | `targetFid` | `{ hash, fid }` |
 
+Theming: SDK elements inherit host font and colors via CSS variables
+`--hyperpass-bg`, `--hyperpass-fg`, `--hyperpass-surface`,
+`--hyperpass-border`, `--hyperpass-radius`, `--hyperpass-font`.
+Set them on `:root` or the mount element. The popup is consent only;
+composing happens in the host page.
+
 Comments widget: `Hyperpass.comments({ el: "#comments", app: "my-site" })`
 renders a comment list and composer for the current page URL as parentUrl,
 polling every 15s. The floating button disconnects on click when connected.

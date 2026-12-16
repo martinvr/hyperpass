@@ -146,8 +146,8 @@
         const b = document.createElement("button");
         b.id = "hyperpass-btn";
         b.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;" +
-          "padding:12px 18px;border-radius:999px;border:0;cursor:pointer;" +
-          "background:#111827;color:#fff;font:600 15px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.25)";
+          "padding:12px 18px;border:1px solid var(--hyperpass-border,transparent);cursor:pointer;" +
+          "background:var(--hyperpass-bg,#111827);color:var(--hyperpass-fg,#fff);font:600 15px var(--hyperpass-font,system-ui);border-radius:var(--hyperpass-radius,999px);box-shadow:0 4px 16px rgba(0,0,0,.25)";
         const render = () => {
           const s = window.Hyperpass.session();
           b.textContent = s ? ("FID " + s.fid) : "Connect with Hyperpass";
@@ -178,9 +178,10 @@
         const list = document.createElement("div");
         const box = document.createElement("textarea");
         box.placeholder = "Comment on Hypersnap..."; box.maxLength = 320;
-        box.style.cssText = "width:100%;box-sizing:border-box;padding:10px;font:inherit";
+        box.style.cssText = "width:100%;box-sizing:border-box;padding:10px;font:inherit;background:var(--hyperpass-surface,transparent);color:inherit;border:1px solid var(--hyperpass-border,#ccc);border-radius:var(--hyperpass-radius,8px)";
         const post = document.createElement("button");
         post.textContent = "Post comment";
+        post.style.cssText = "margin-top:8px;padding:10px 16px;cursor:pointer;background:var(--hyperpass-bg,#111827);color:var(--hyperpass-fg,#fff);border:1px solid var(--hyperpass-border,transparent);border-radius:var(--hyperpass-radius,8px);font:inherit";
         post.onclick = async () => {
           if (!box.value.trim()) return;
           post.disabled = true; post.textContent = "Posting...";
@@ -210,7 +211,7 @@
           list.innerHTML = casts.length ? "" : "<p>No comments yet.</p>";
           for (const c of casts.slice().reverse()) {
             const d = document.createElement("div");
-            d.style.cssText = "padding:8px 0;border-bottom:1px solid #ddd";
+            d.style.cssText = "padding:8px 0;border-bottom:1px solid var(--hyperpass-border,#ddd)";
             const who = document.createElement("b"); who.textContent = "FID " + c.fid;
             const txt = document.createElement("div"); txt.textContent = c.text;
             d.append(who, txt); list.appendChild(d);
