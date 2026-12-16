@@ -53,6 +53,7 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 </div>
 <div id="stepHome" style="display:none">
 <p><b>Your account</b></p>
+<button id="returnIndex">Return and cast</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
 <button id="menuKeys" class="secondary">Settings</button>
 <p id="xVerifiedNote" style="display:none;color:#7ee2a0"></p>
@@ -133,7 +134,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1155";
+const APP_VERSION = "v2026.12.16-1200";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -169,10 +170,8 @@ function applyPendingCast() {
   if (!pendingCast || !session || !session.fid) return;
   $("castText").value = pendingCast;
   showPanel("stepCast");
-  if (window.opener) {
-    log("posting cast from the card");
-    setTimeout(() => $("cast").click(), 50);
-  } else log("cast from a link: confirm before posting");
+  log("posting cast from the card");
+  setTimeout(() => $("cast").click(), 50);
 }
 window.addEventListener("hashchange", () => { readPendingCast(); applyPendingCast(); });
 
@@ -530,7 +529,7 @@ function showStep() {
     $("authHeadline").innerHTML = hasBundle
       ? "Your <span>Hypersnap</span> account" : "New <span>Hypersnap</span> account";
     $("authIntro").textContent = hasBundle
-      ? "Welcome back. Unlock to continue."
+      ? (session ? "Signed in. Return and cast, or open Settings." : "Welcome back. Unlock to continue.")
       : "This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.";
   }
   $("startHint").textContent = hasBundle ? ""
@@ -912,7 +911,7 @@ $("cast").onclick = async () => {
   if (!session || !session.fid) return;
   const text = $("castText").value.trim();
   if (!text) return log("cast text is empty");
-  if (!(pendingCast && (window.opener || SDK_IFRAME)) && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
+  if (!pendingCast && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
   try {
     const c = await H.buildCast({ signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid), text,
@@ -1116,6 +1115,7 @@ function showPanel(id) {
 }
 $("pairPasskey").onclick = async () => { await $("reseal").onclick(); showPanel("stepHome"); };
 $("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
+$("returnIndex").onclick = () => { location.href = "index.html"; };
 $("menuKeys").onclick = () => showPanel("stepKeys");
 $("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };
 function verifyState() {
