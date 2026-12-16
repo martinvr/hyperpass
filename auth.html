@@ -133,7 +133,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1150";
+const APP_VERSION = "v2026.12.16-1155";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -980,6 +980,7 @@ $("reseal").onclick = async () => {
   if (!session) return;
   if (!originGuard()) return;
   try {
+    if (!session.custodyPriv && !(await requireCustody())) return;
     log("creating passkey for " + location.hostname + "...");
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
