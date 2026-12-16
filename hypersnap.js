@@ -202,10 +202,10 @@
     return envelope(data, null, null);
   }
 
-  async function buildKeyAdd({ custodyPriv, signerSeed, signerPub, fid, timestamp }) {
+  async function buildKeyAdd({ custodyPriv, signerSeed, signerPub, fid, timestamp, scopes: scopeArg, ttl: ttlArg, nonce: nonceArg }) {
     const custody = custodyAddress(custodyPriv);
     const deadline = (timestamp || nowFc()) + 86400;
-    const scopes = [1, 2, 3, 4, 5, 6, 11, 12], ttl = 30 * 86400, nonce = 1;
+    const scopes = scopeArg || [1, 2, 3, 4, 5, 6, 11, 12], ttl = ttlArg || 30 * 86400, nonce = nonceArg || 1;
     const domain = domainSep("Farcaster KeyAdd", "1", 1);
     const kaType = keccak256(enc.encode(
       "KeyAdd(uint256 fid,bytes key,uint32 keyType,uint32[] scopes,uint32 ttl,uint32 nonce,uint256 deadline)"));

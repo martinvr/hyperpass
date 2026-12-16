@@ -58,6 +58,70 @@
     }
   }
   const SESSION_KEY = "hyperpass-session";
+  let libsPromise = null;
+  function loadLibs() {
+    if (!libsPromise) libsPromise = (async () => {
+      for (const src of ["/auth-crypto.js", "/hypersnap.js"]) {
+        await new Promise((resolve, reject) => {
+          const el = document.createElement("script");
+          el.src = origin + src; el.onload = resolve; el.onerror = reject;
+          document.head.appendChild(el);
+        });
+      }
+      return { A: window.HSAuth, H: window.HSHypersnap };
+    })();
+    return libsPromise;
+  }
+  async function directRequest(req) {
+    const cached = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    const signer = cached && cached.identity && cached.identity.appSigner;
+    if (!signer || signer.exp < Date.now() || !signer.scopes.includes(req.type))
+      return null;
+    const { A, H } = await loadLibs();
+    const seed = A.unhex(signer.seed), pub = A.unhex(signer.pub);
+    const fid = BigInt(cached.identity.fid);
+    let built = null;
+    if (req.type === "cast.publish") built = await H.buildCast({ signerSeed: seed,
+      signerPub: pub, fid, text: String(req.text || "").slice(0, 320),
+      ...(req.parentFid ? { parentFid: BigInt(req.parentFid), parentHash: req.parentHash } : {}),
+      ...(req.quoteFid ? { quoteFid: BigInt(req.quoteFid), quoteHash: req.quoteHash } : {}) });
+    else if (req.type === "reaction.like" || req.type === "cast.recast" || req.type === "reaction.remove")
+      built = await H.buildReaction({ signerSeed: seed, signerPub: pub, fid,
+        reactionType: req.type === "cast.recast" ? 2 : 1,
+        targetFid: BigInt(req.targetFid), targetHash: req.targetHash,
+        remove: req.type === "reaction.remove" });
+    else if (req.type === "link.follow" || req.type === "link.unfollow")
+      built = await H.buildLink({ signerSeed: seed, signerPub: pub, fid,
+        targetFid: BigInt(req.targetFid), remove: req.type === "link.unfollow" });
+    else if (req.type === "cast.remove")
+      built = await H.buildCastRemove({ signerSeed: seed, signerPub: pub, fid,
+        targetHash: req.targetHash });
+    else if (req.type === "profile.update") {
+      const fields = [[1, req.pfp], [2, req.displayName], [3, req.bio],
+        [5, req.url], [7, req.location], [10, req.banner]]
+        .filter(f => typeof f[1] === "string" && f[1].length);
+      let last = null;
+      for (const [type, value] of fields) {
+        const m = await H.buildUserData({ signerSeed: seed, signerPub: pub, fid,
+          userDataType: type, value: String(value).slice(0, 256) });
+        last = await submitDirect(A, m);
+        await new Promise(r => setTimeout(r, 1100));
+      }
+      return { fid: cached.identity.fid, hash: last && last.hash };
+    }
+    if (!built) return null;
+    const r = await submitDirect(A, built);
+    return { hash: r.hash || A.hex(built.hash), fid: cached.identity.fid,
+      text: req.text || undefined };
+  }
+  async function submitDirect(A, built) {
+    const r = await fetch(origin + "/api/submit", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: A.hex(built.message) }) });
+    if (!r.ok) throw new Error("submit failed " + r.status);
+    return r.json();
+  }
+
   window.Hyperpass = {
     configure(opts) { if (opts && opts.origin) origin = opts.origin.replace(/\/$/, ""); },
     session() {
@@ -76,6 +140,8 @@
       return identity;
     },
     async request(req) {
+      const direct = await directRequest(req).catch(() => null);
+      if (direct) return direct;
       // Public reads skip the popup entirely.
       if (req && req.type === "profile.read") {
         const r = await fetch(origin + "/api/profile?fid=" + encodeURIComponent(req.fid));

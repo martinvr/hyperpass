@@ -91,6 +91,8 @@ def ed25519_verify(pub, msg, sig):
 
 class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; "
             "worker-src blob:; style-src 'self' 'unsafe-inline'; "
@@ -114,6 +116,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.end_headers()
 
     def do_GET(self):
         u = urlparse(self.path); q = parse_qs(u.query)
