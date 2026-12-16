@@ -18,7 +18,11 @@ Live: https://auth.castrater.xyz/index.html
    22-bit hashcash, registers a native FID (4294967296+), and adds the
    signer via gasless KEY_ADD.
 2. **Seal** — keys are encrypted into a bundle under a WebAuthn PRF
-   derived key, plus a recovery-code sealed copy. The server stores
+   derived key, plus a recovery-code sealed copy. Passkeys without
+   WebAuthn PRF support get a visible warning at setup and can seal
+   the bundle with a passphrase instead (PBKDF2, domain-separated from
+   recovery codes; neither passphrase nor recovery code ever reaches
+   the server). The server stores
    ciphertext only (`bundles.json`). Plaintext keys never leave the popup,
    except a signer-only browser session (7 days, localStorage; custody
    is never persisted, custody actions need a fresh passkey).
@@ -114,6 +118,11 @@ composing happens in the host page.
 Comments widget: `Hyperpass.comments({ el: "#comments", app: "my-site" })`
 renders a comment list and composer for the current page URL as parentUrl,
 polling every 15s. The floating button disconnects on click when connected.
+On SPA hosts where End-of-page code does not rerun per route, pass
+`parentUrl` as a function; the widget watches the URL, recreates its mount
+element if the host wipes it, and remounts on the new thread. A trailing
+slash after a query string (`?id=<uuid>/`) is stripped so it cannot split
+one thread into two parentUrls. Pass `watch: false` to disable.
 
 Reads: `await Hyperpass.casts({ parentUrl })` or
 `Hyperpass.casts({ parentFid, parentHash })` returns reply casts

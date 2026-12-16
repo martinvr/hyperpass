@@ -34,6 +34,8 @@ and unlock there, or use your recovery code below.</p>
 <details><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Other ways in</summary>
 <input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover" class="secondary">Unlock with recovery code</button>
+<input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password">
+<button id="passUnlock" class="secondary">Unlock with passphrase</button>
 <input id="importJson" placeholder="Paste existing bundle JSON to import">
 <button id="import" class="secondary">Import bundle</button>
 </details>
@@ -91,6 +93,8 @@ no server record, anyone can re-check it.</p>
 <p><b>Security</b></p>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
+<input id="settingsPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password">
+<button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#ff7b7b;border:2px solid #ff5d73;border-radius:10px"></textarea>
 <p><b>Move to another device</b><br>
@@ -103,6 +107,14 @@ Scan the QR with the other device, then enter your recovery code there.</p>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
 </div>
+<div id="noPrf" style="display:none;background:#2a1a05;border:2px dashed #ff5d73;border-radius:10px;padding:14px;margin:12px 0">
+<p><b>This passkey cannot seal your keys.</b> It does not support the
+WebAuthn PRF extension, so the passkey alone will not unlock this
+account. Set a passphrase now, or rely on the recovery code below.
+The passphrase is never sent to the server.</p>
+<input id="newPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password">
+<button id="setPassphrase">Seal with passphrase</button>
+<p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code. It is the only other way
 into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
 <div id="confirmBox" style="display:none;background:#141a30;border:2px solid #ffd23f;border-radius:10px;padding:14px;margin:12px 0">
@@ -119,7 +131,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.15-1740";
+const APP_VERSION = "v2026.12.15-1760";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -382,13 +394,22 @@ function showStep() {
   const hasBundle = !!load();
   $("unlock").style.display = hasBundle ? "block" : "none";
   $("create").className = hasBundle ? "secondary" : "";
-  $("startTitle").innerHTML = hasBundle
-    ? "<b>Welcome back</b>" : "<b>Step 1 of 4: your passkey</b> (one time)";
-  $("authHeadline").innerHTML = hasBundle
-    ? "Your <span>Hypersnap</span> account" : "New <span>Hypersnap</span> account";
-  $("authIntro").textContent = hasBundle
-    ? "Welcome back. Unlock to continue."
-    : "This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.";
+  $("startTitle").innerHTML = sdkReq
+    ? "<b>Confirm it's you</b>"
+    : hasBundle ? "<b>Welcome back</b>" : "<b>Step 1 of 4: your passkey</b> (one time)";
+  if (sdkReq) {
+    $("authHeadline").textContent =
+      "Connect " + String(sdkReq.app || "app").slice(0, 64);
+    $("authIntro").textContent = session && session.fid
+      ? "Confirm with your passkey to connect FID " + session.fid + ". Nothing posts from here."
+      : "Approve to sign in with your Hypersnap account. Nothing posts from here.";
+  } else {
+    $("authHeadline").innerHTML = hasBundle
+      ? "Your <span>Hypersnap</span> account" : "New <span>Hypersnap</span> account";
+    $("authIntro").textContent = hasBundle
+      ? "Welcome back. Unlock to continue."
+      : "This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.";
+  }
   $("startHint").textContent = hasBundle ? ""
     : "No account on this device yet. Create one, or import a bundle below.";
   $("statusLine").textContent = !session ? "Not signed in"
@@ -530,7 +551,9 @@ $("create").onclick = async () => {
       timeout: 120000,
       extensions: { prf: { eval: { first: PRF_SALT } } } } });
     const credentialId = A.b64(new Uint8Array(cred.rawId));
-    log("passkey created, asking for PRF output...");
+    const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+    const prfEnabled = !!(ext.prf && ext.prf.enabled);
+    log("passkey created, PRF enabled: " + prfEnabled + ", asking for PRF output...");
     const { prf } = await prfOutput(credentialId);
     const entropy = A.rand(32);
     const custodyPriv = await custodyFromEntropy(entropy);
@@ -540,14 +563,16 @@ $("create").onclick = async () => {
     const salt = A.rand(16), code = A.recoveryCode();
     const rec = { v: 1, credentialId, salt: A.b64(salt), custody,
                   signerPub: A.hex(signerPub), fid: null,
-                  created: new Date().toISOString(), prfSealed: null, recoverySealed: null };
+                  created: new Date().toISOString(), prfSealed: null,
+                  recoverySealed: null, passphraseSealed: null };
     if (prf) {
       const key = await A.aesKeyFromSecret(prf, salt, "hs-auth-bundle-v1");
       rec.prfSealed = await A.seal(key, plain, "custody:" + custody);
       log("bundle sealed with passkey PRF key");
     } else {
       log("WARNING: this passkey provider returned no PRF output.");
-      log("Bundle is recovery-code only on this device. Degraded mode.");
+      log("Bundle is recovery-code only until a passphrase is set.");
+      $("noPrf").style.display = "block";
     }
     const rkey = await A.aesKeyFromRecovery(code, salt);
     rec.recoverySealed = await A.seal(rkey, plain, "custody:" + custody);
@@ -572,7 +597,13 @@ async function unlockWithPasskey() {
   try {
     const rec = load();
     if (!rec) return log("no bundle here yet. Create one first.");
-    if (!rec.prfSealed) return log("this bundle has no PRF seal. Use the recovery code.");
+    if (!rec.prfSealed) {
+      log("this bundle has no PRF seal. Use your passphrase or recovery code.");
+      $("startHint").textContent =
+        "This passkey cannot unlock the account (no PRF support). " +
+        "Open Other ways in and use your passphrase or recovery code.";
+      return false;
+    }
     const { prf } = await prfOutput(rec.credentialId);
     if (!prf) return log("no PRF output from this passkey provider.");
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
@@ -593,6 +624,46 @@ async function requireCustody() {
   log("confirm with your passkey to continue");
   return unlockWithPasskey();
 }
+
+async function sealWithPassphrase(passphrase) {
+  if (!session || !session.custodyPriv) throw new Error("unlock first");
+  if (!passphrase || passphrase.length < 12)
+    throw new Error("passphrase needs 12+ characters");
+  const rec = load();
+  const { plain } = await bundleFromKeys(session.custodyPriv, session.signerSeed, session.entropy);
+  const key = await A.aesKeyFromPassphrase(passphrase, A.unb64(rec.salt));
+  rec.passphraseSealed = await A.seal(key, plain, "custody:" + rec.custody);
+  save(rec);
+  await uploadBundle(rec);
+  log("bundle sealed with passphrase (passphrase itself never leaves this popup)");
+}
+$("setPassphrase").onclick = async () => {
+  try {
+    await sealWithPassphrase($("newPassphrase").value);
+    $("newPassphrase").value = "";
+    $("passNote").textContent = "Passphrase set. You can unlock with it under Other ways in.";
+  } catch (e) { $("passNote").textContent = e.message; }
+};
+$("setPassphraseSettings").onclick = async () => {
+  try {
+    if (!(await requireCustody())) return;
+    await sealWithPassphrase($("settingsPassphrase").value);
+    $("settingsPassphrase").value = "";
+    $("keysNote").textContent = "Passphrase set. It unlocks under Other ways in and is never sent to the server.";
+    showPanel("stepKeys");
+  } catch (e) { $("keysNote").textContent = e.message; }
+};
+$("passUnlock").onclick = async () => {
+  try {
+    const rec = load();
+    if (!rec) return log("no bundle here yet.");
+    if (!rec.passphraseSealed) return log("no passphrase set on this bundle. Use the recovery code.");
+    const key = await A.aesKeyFromPassphrase($("passphrase").value, A.unb64(rec.salt));
+    const plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
+    $("passphrase").value = "";
+    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "passphrase");
+  } catch (e) { log("passphrase unlock failed: wrong passphrase or damaged bundle"); }
+};
 
 $("recover").onclick = async () => {
   try {
@@ -784,7 +855,12 @@ $("reseal").onclick = async () => {
       extensions: { prf: { eval: { first: PRF_SALT } } } } });
     const credentialId = A.b64(new Uint8Array(cred.rawId));
     const { prf } = await prfOutput(credentialId);
-    if (!prf) return log("no PRF output; bundle unchanged, recovery code still works");
+    if (!prf) {
+      log("no PRF output; bundle unchanged, recovery code still works");
+      $("noPrf").style.display = "block";
+      $("noPrf").scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     const rec = load();
     const { plain } = await bundleFromKeys(session.custodyPriv, session.signerSeed, session.entropy);
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");

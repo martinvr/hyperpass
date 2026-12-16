@@ -161,6 +161,10 @@
       { name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 },
       base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
+  async function aesKeyFromPassphrase(passphrase, salt) {
+    // Domain-separated from recovery codes so the two seals never share a key.
+    return aesKeyFromRecovery("hyperpass-passphrase-v1:" + passphrase, salt);
+  }
   async function seal(key, plaintext, aad) {
     const iv = rand(12);
     const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, plaintext);
@@ -180,5 +184,5 @@
 
   return { enc, dec, hex, unhex, concat, rand, b64, unb64, keccak256,
            custodyAddress, custodyPubkey, custodySign, signerKeys, signerSign,
-           aesKeyFromSecret, aesKeyFromRecovery, seal, open, recoveryCode };
+           aesKeyFromSecret, aesKeyFromRecovery, aesKeyFromPassphrase, seal, open, recoveryCode };
 });
