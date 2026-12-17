@@ -190,7 +190,7 @@
       // parentUrl may be a string or a function re-evaluated on SPA
       // navigation, so one call survives client-side route changes
       // (Croptop: home -> post never reruns End-of-page code).
-      let loadTimer = null, lastHref = "", lastParent = "";
+      let lastHref = "", lastParent = "";
       const resolveParent = () => {
         let u = typeof opts.parentUrl === "function" ? opts.parentUrl() : opts.parentUrl;
         u = String(u || location.href);
@@ -215,7 +215,6 @@
         if (!host) return;
         const parentUrl = resolveParent();
         lastHref = location.href; lastParent = parentUrl;
-        if (loadTimer) { clearInterval(loadTimer); loadTimer = null; }
         host.innerHTML = "";
         const list = document.createElement("div");
         const box = document.createElement("textarea");
@@ -224,6 +223,9 @@
         const post = document.createElement("button");
         post.textContent = "Post comment";
         post.style.cssText = "margin-top:8px;padding:10px 16px;cursor:pointer;background:var(--hyperpass-bg,#111827);color:var(--hyperpass-on-bg,#fff);border:1px solid var(--hyperpass-border,transparent);border-radius:var(--hyperpass-radius,8px);font:inherit";
+        const refresh = document.createElement("button");
+        refresh.textContent = "Refresh";
+        refresh.style.cssText = "margin-top:8px;margin-left:8px;padding:10px 16px;cursor:pointer;background:transparent;color:inherit;border:1px solid var(--hyperpass-border,#ccc);border-radius:var(--hyperpass-radius,8px);font:inherit";
         post.onclick = async () => {
           if (!box.value.trim()) return;
           post.disabled = true; post.textContent = "Posting...";
@@ -310,10 +312,10 @@
           post.textContent = connected ? "Post comment" : "Connect to comment";
         };
         window.Hyperpass.onChange(gate);
-        host.append(list, box, post);
+        refresh.onclick = async () => { refresh.disabled = true; await load(); refresh.disabled = false; };
+        host.append(list, box, post, refresh);
         gate();
         await load();
-        loadTimer = setInterval(load, 15000);
       };
       const start = () => {
         mount();
