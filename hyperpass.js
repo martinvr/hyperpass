@@ -265,6 +265,12 @@
         window.Hyperpass.onChange(render);
         wrap.append(b, menu);
         (opts.el || document.body).appendChild(wrap);
+        // SPA hosts rerender body and can drop the mount point. Put it
+        // back rather than vanishing until reload.
+        setInterval(() => {
+          if (opts.el && !opts.el.isConnected) document.body.appendChild(opts.el);
+          else if (!wrap.isConnected) (opts.el || document.body).appendChild(wrap);
+        }, 1000);
         return wrap;
       };
       if (document.body) return mount();
