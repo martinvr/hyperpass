@@ -355,3 +355,30 @@ name, and FID for the connected account and updates on change. Put it
 at the point of action, such as above a comment composer, so the user
 knows who is about to speak. Apps own layout and presentation around
 these affordances; the SDK owns the sign-in identity surface.
+
+## Give this to your agent
+
+Copy this prompt into a coding agent to wire Hyperpass into an app:
+
+```text
+Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
+
+1. Load the SDK: <script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
+2. Add the standard sign-in button where sign-in belongs:
+   <span id="hyperpass"></span>
+   <script>
+     Hyperpass.button({ el: document.getElementById("hyperpass"),
+       app: "my-app-name", scopes: ["cast.publish"] });
+   </script>
+   Signed out it renders "Sign in with Hyperpass". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
+3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
+4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
+5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
+6. Act: await Hyperpass.request({ type: "cast.publish", app: "my-app-name", text: "..." }). Also reaction.like, link.follow, profile.update, identity.read.
+7. Read publicly straight from a Hypersnap node, no auth: Hyperpass.casts({ parentUrl }) or Hyperpass.casts({ parentFid, parentHash }), and Hyperpass.request({ type: "profile.read", fid }). Presentation, refresh, and polling are the app's job, not the SDK's.
+8. Theme the button with CSS variables on a parent: --hyperpass-surface, --hyperpass-fg, --hyperpass-border, --hyperpass-radius, --hyperpass-font.
+
+Docs and live demo: https://hyperpass.castrater.xyz/sdk-demo.html
+Source, MIT, self-hostable: https://github.com/i001962/hyperpass
+Proof of concept, unaudited. New FIDs only. Custody keys stay with the user and export as a standard seed phrase.
+```
