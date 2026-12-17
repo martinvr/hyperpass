@@ -57,7 +57,8 @@ Hypersnap identity with one script tag. No backend. Hosted version:
 Self-hosting is one line, everything else identical:
 
 ```js
-Hyperpass.configure({ origin: "https://pass.example.com" });
+Hyperpass.configure({ origin: "https://pass.example.com",
+  node: "https://haatz.quilibrium.com" }); // node = public reads
 ```
 
 Demo exercising every call: https://hyperpass.castrater.xyz/sdk-demo.html
@@ -151,25 +152,26 @@ Theming: SDK elements inherit host font and colors via CSS variables
 `--hyperpass-fg` (text on `--hyperpass-surface`), `--hyperpass-surface`,
 `--hyperpass-border`, `--hyperpass-radius`, `--hyperpass-font`.
 Set them on `:root` or the mount element. The popup reads the same variables from the host page and themes itself.
-Headless: skip bar()/comments(), render your own UI from
+Headless: skip bar(), render your own UI from
 `Hyperpass.session()`, `Hyperpass.connect()`, `Hyperpass.disconnect()`,
 and `Hyperpass.onChange(session => ...)` for state updates.
 The popup is consent only;
 composing happens in the host page.
 
-Comments widget: `Hyperpass.comments({ el: "#comments", app: "my-site" })`
-renders a comment list and composer for the current page URL as parentUrl,
-loading on mount, after posting, and on manual Refresh. No background polling. The floating button disconnects on click when connected.
-On SPA hosts where End-of-page code does not rerun per route, pass
-`parentUrl` as a function; the widget watches the URL, recreates its mount
-element if the host wipes it, and remounts on the new thread. A trailing
-slash after a query string (`?id=<uuid>/`) is stripped so it cannot split
-one thread into two parentUrls. Pass `watch: false` to disable.
+Reads are not Hyperpass infrastructure. Public Hypersnap data is served
+by node REST APIs, no auth, CORS open. The SDK is only a helper:
+`Hyperpass.node("/v1/castsByFid?fid=...")` fetches any node endpoint,
+`Hyperpass.casts({ parentUrl })` or `Hyperpass.casts({ parentFid, parentHash })`
+returns reply casts `[{ fid, hash, text, timestamp, parentFid, parentHash, parentUrl }]`
+newest first, and `profile.read` reads UserData, all direct from the
+configured node (default `https://hypersnap.castrater.xyz`), never
+through the Hyperpass relay. Presentation, refresh, and polling choices
+belong to the app.
 
-Reads: `await Hyperpass.casts({ parentUrl })` or
-`Hyperpass.casts({ parentFid, parentHash })` returns reply casts
-`[{ fid, hash, text, timestamp, parentFid, parentHash, parentUrl }]`,
-newest first, no popup. Relay endpoint: `GET /api/casts`.
+Commenting is an example use of the SDK, not an SDK feature. There is
+no comments widget. `examples/croptop-comments.js` shows the pattern
+Croptop uses: read the thread with `Hyperpass.casts`, render it however
+the site wants, post with `Hyperpass.request({ type: "cast.publish" })`.
 
 Notes for agents integrating this:
 
@@ -281,11 +283,15 @@ same surface the Worker implements.
 
 ## Relay API
 
+Identity and write plumbing only. Public reads (casts, profiles, feeds)
+are node REST, see above; the relay has no read endpoints for app data.
+Registration info, native account, and signer scopes stay here because
+they are native-registration state the public REST API does not expose
+in this shape.
+
 - `GET /api/registration-info` — anchor, difficulty, window
 - `GET /api/native-account?custody=0x...` — FID for custody address
 - `GET /api/signers?fid=` — registered signers, scopes, expiry
-- `GET /api/profile?fid=` — UserData profile map
-- `GET /api/cast?fid=&hash=` — cast read-back
 - `GET|PUT /api/bundle/<credentialId>` — encrypted bundle store
 - `POST /api/submit {message: hex}` — forward signed message via gRPC
 - `POST /api/x-check {fid, url}` — stateless X proof verification
