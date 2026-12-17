@@ -152,7 +152,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.17-0920";
+const APP_VERSION = "v2026.12.17-0930";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -982,6 +982,8 @@ async function unlockWithPasskey(onlyCredentialId) {
     $("startHint").textContent =
       "No passkey found here. Bring your account from another device, open this in your browser, or use recovery below. Creating a new account makes a second FID.";
     $("stranded").style.display = "block";
+    if (sdkReq && sdkReq.app) $("copyAppLink").textContent =
+      "Copy " + sdkReq.app + " link to open in browser";
     return false;
   }
 }
@@ -1532,7 +1534,7 @@ async function pairIdFor(token) {
     "SHA-256", A.enc.encode(token)))).slice(0, 32);
 }
 $("copyAppLink").onclick = async () => {
-  const url = document.referrer || location.origin;
+  const url = (sdkReq && sdkReq.appUrl) || document.referrer || location.origin;
   try { await navigator.clipboard.writeText(url);
     $("copyAppLink").textContent = "Copied. Paste it in Safari or Chrome"; }
   catch (e) { $("copyAppLink").textContent = url; }
