@@ -57,59 +57,6 @@ export class Hypersnap {
     });
   }
 
-  async cast(fid, hashHex) {
-    const request = concat(pVar(1, BigInt(fid)), pBytes(2, fromHex(hashHex)));
-    const message = decode(await this.call("GetCast", request));
-    const data = decode(first(message, 1));
-    const body = decode(first(data, 5));
-    return {
-      fid: String(first(data, 2)),
-      text: asString(first(body, 4)),
-      hash: asHex(first(message, 2)),
-    };
-  }
-
-  async castsByParent({ parentUrl, parentFid, parentHash }) {
-    let request;
-    if (parentUrl) {
-      request = concat(pString(5, parentUrl), pVar(2, 50), pBool(4, true));
-    } else {
-      const parent = concat(pVar(1, BigInt(parentFid)), pBytes(2, fromHex(parentHash)));
-      request = concat(pBytes(1, parent), pVar(2, 50), pBool(4, true));
-    }
-    const r = decode(await this.call("GetCastsByParent", request));
-    return all(r, 1).map((raw) => {
-      const message = decode(raw);
-      const data = decode(first(message, 1));
-      const body = decode(first(data, 5));
-      const parentRaw = first(body, 3);
-      const parent = parentRaw ? decode(parentRaw) : null;
-      return {
-        fid: String(first(data, 2)),
-        hash: asHex(first(message, 2)),
-        text: asString(first(body, 4)),
-        timestamp: asNumber(first(data, 3)),
-        parentFid: parent ? String(first(parent, 1)) : null,
-        parentHash: parent ? asHex(first(parent, 2)) : null,
-        parentUrl: asString(first(body, 7)) || null,
-      };
-    });
-  }
-
-  async profile(fid) {
-    const r = decode(await this.call("GetUserDataByFid", pVar(1, BigInt(fid))));
-    const names = { 1: "pfp", 2: "display", 3: "bio", 4: "url", 5: "username", 8: "twitter" };
-    const profile = {};
-    for (const raw of all(r, 1)) {
-      const message = decode(raw);
-      const data = decode(first(message, 1));
-      const body = decode(first(data, 12));
-      const type = asNumber(first(body, 1));
-      profile[names[type] || String(type)] = asString(first(body, 2));
-    }
-    return { fid: String(fid), profile };
-  }
-
   async submit(rawMessage) {
     const parsed = decode(rawMessage);
     const dataRaw = first(parsed, 1);

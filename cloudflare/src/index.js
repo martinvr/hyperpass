@@ -175,23 +175,6 @@ export default {
       if (url.pathname === "/api/signers") {
         return json(200, { signers: await hypersnap.signers(url.searchParams.get("fid")) });
       }
-      if (url.pathname === "/api/cast") {
-        return json(200, await hypersnap.cast(
-          url.searchParams.get("fid"), url.searchParams.get("hash"),
-        ));
-      }
-      if (url.pathname === "/api/casts") {
-        const parentUrl = url.searchParams.get("parentUrl");
-        const parentFid = url.searchParams.get("parentFid");
-        const parentHash = url.searchParams.get("parentHash");
-        if (!parentUrl && !(parentFid && parentHash)) {
-          return json(400, { error: "parentUrl or parentFid+parentHash required" });
-        }
-        return json(200, { casts: await hypersnap.castsByParent({ parentUrl, parentFid, parentHash }) });
-      }
-      if (url.pathname === "/api/profile") {
-        return json(200, await hypersnap.profile(url.searchParams.get("fid")));
-      }
       if (url.pathname.startsWith("/api/bundle/")) {
         const cid = decodeURIComponent(url.pathname.slice("/api/bundle/".length));
         if (request.method === "GET") {
