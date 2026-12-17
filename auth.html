@@ -140,7 +140,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1350";
+const APP_VERSION = "v2026.12.16-1355";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -423,8 +423,7 @@ async function handleSdkReqInner() {
     // cached grants on another device.
     let chosen = scopes;
     let chosenDays = 30;
-    const needsConsent = sdkReq.prompt === "select_account" ||
-      !sdkGranted(app, "identity.read") ||
+    const needsConsent = !sdkGranted(app, "identity.read") ||
       scopes.some(scope => !sdkGranted(app, scope)) ||
       (scopes.length > 0 && !cachedLive);
     if (needsConsent) {
@@ -433,6 +432,13 @@ async function handleSdkReqInner() {
       if (consent === "switch") { switchAccount(); return; }
       if (consent === null) return sdkReply(null, "user rejected");
       chosen = consent.scopes; chosenDays = consent.days;
+    } else if (sdkReq.prompt === "select_account") {
+      // Account chooser only. Permissions for this FID are already
+      // granted and its app signer is live, so no scope checkboxes.
+      if (SDK_IFRAME) return sdkReply(null, "consent-required");
+      const consent = await askScopeConsent(app, [], LABEL);
+      if (consent === "switch") { switchAccount(); return; }
+      if (consent === null) return sdkReply(null, "user rejected");
     }
     try {
       const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
