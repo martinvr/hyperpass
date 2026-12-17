@@ -2,12 +2,17 @@
 
 A passport for Hypersnap, opened by your passkey.
 
-Hyperpass mints a brand new Hypersnap-native FID from inside an X post.
-No wallet, no seed phrase, no signup form. The wedge use case is player
-identity for games in X Player Cards: mint once, get on the community
-leaderboard under an identity that is provably yours. Snap Compute will
-eventually hold leaderboard state; Hyperpass is the identity layer that
-signs score submissions into it.
+Hyperpass mints a brand new Hypersnap-native FID from anywhere HTML and
+JavaScript run: a webpage, an X post, a game, a comment section. One
+script tag adds Sign in with Hyperpass to any app. No wallet, no seed
+phrase, no signup form. Users approve scoped permissions once, then the
+app signs silently with an expiring, revocable signer.
+
+The first wedge is player identity for games: mint once, get on the
+community leaderboard under an identity that is provably yours. Snap
+Compute will eventually hold leaderboard state; Hyperpass is the identity
+layer that signs score submissions into it. X Player Cards are one
+surface where that matters, not the boundary of the thing.
 
 Live demo: https://hyperpass.castrater.xyz
 
@@ -15,7 +20,7 @@ SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
 
 ## What it does
 
-1. **Mint** — an X Player Card opens a signer-origin popup. The popup
+1. **Mint** — the app opens a signer-origin popup. The popup
    creates a passkey, generates custody + device signer keys locally,
    mines the 22-bit hashcash, registers a native FID (4294967296+), and
    adds the device signer via gasless KEY_ADD. The FID belongs to the
