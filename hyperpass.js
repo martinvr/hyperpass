@@ -9,6 +9,7 @@
 (function () {
   "use strict";
   let origin = "https://hyperpass.castrater.xyz";
+  const MARK_SVG = "<svg width=\"24\" height=\"24\" aria-hidden=\"true\" focusable=\"false\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\">\n  <rect width=\"48\" height=\"48\" rx=\"10\" fill=\"#111318\"/>\n  <g stroke=\"#fff\" stroke-width=\"2.6\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M17 17 L11 11 V7\"/><path d=\"M31 17 L37 11 V7\"/>\n    <path d=\"M15 24 H7 L4 21\"/><path d=\"M33 24 H41 L44 21\"/>\n    <path d=\"M16 31 H10 L6 35\"/><path d=\"M32 31 H38 L42 35\"/>\n    <path d=\"M18 34 L14 38 V42\"/><path d=\"M30 34 L34 38 V42\"/>\n  </g>\n  <g fill=\"#111318\" stroke=\"#fff\" stroke-width=\"2.4\">\n    <circle cx=\"11\" cy=\"5\" r=\"2.6\"/><circle cx=\"37\" cy=\"5\" r=\"2.6\"/>\n    <circle cx=\"3.5\" cy=\"20\" r=\"2.6\"/><circle cx=\"44.5\" cy=\"20\" r=\"2.6\"/>\n    <circle cx=\"5\" cy=\"36\" r=\"2.6\"/><circle cx=\"43\" cy=\"36\" r=\"2.6\"/>\n    <circle cx=\"14\" cy=\"44\" r=\"2.6\"/><circle cx=\"34\" cy=\"44\" r=\"2.6\"/>\n  </g>\n  <path fill=\"#fff\" d=\"M24 10a8.5 8.5 0 0 1 4.6 15.7L31 40a2 2 0 0 1-2 2.4h-3.4V31a1.6 1.6 0 1 0-3.2 0v11.4H19A2 2 0 0 1 17 40l2.4-14.3A8.5 8.5 0 0 1 24 10Z\"/>\n</svg>";
   let node = "https://hypersnap.castrater.xyz";
   let seq = 0;
   const pending = new Map();
@@ -201,10 +202,10 @@
           "border:1px solid var(--hyperpass-border,#dadce0);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);" +
           "font:14px var(--hyperpass-font,system-ui)";
         const mark = () => {
-          const m = document.createElement("img");
-          m.alt = ""; m.setAttribute("aria-hidden", "true");
-          m.src = origin + "/logo.jpg";
-          m.style.cssText = "width:24px;height:24px;border-radius:6px;object-fit:cover;flex:none";
+          const m = document.createElement("span");
+          m.setAttribute("aria-hidden", "true");
+          m.style.cssText = "display:inline-flex;width:24px;height:24px;border-radius:6px;overflow:hidden;flex:none";
+          m.innerHTML = MARK_SVG;
           return m;
         };
         const avatar = sess => {
