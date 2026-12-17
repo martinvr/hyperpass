@@ -140,7 +140,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1510";
+const APP_VERSION = "v2026.12.16-1515";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -432,9 +432,22 @@ async function handleSdkReqInner() {
       "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
       "link.unfollow": 6, "profile.update": 11 };
     const typeScopes = [...new Set(scopes.map(x => TYPE[x]).filter(Boolean))];
-    const cacheKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + typeScopes.join(",");
+    let cacheKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + typeScopes.join(",");
     let cachedSigner = null;
-    try { cachedSigner = JSON.parse(localStorage.getItem(cacheKey) || "null"); } catch (e) {}
+    // Reuse any cached signer whose scopes cover the request. A connect
+    // asking only cast.publish must not re-consent because the live
+    // signer was issued for cast+like+follow.
+    try {
+      const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const v = JSON.parse(localStorage.getItem(k) || "null");
+        if (v && v.exp > Date.now() && scopes.every(x => (v.scopes || []).includes(x))) {
+          cachedSigner = v; cacheKey = k; break;
+        }
+      }
+    } catch (e) {}
     let cachedLive = false;
     if (cachedSigner && cachedSigner.exp > Date.now() + 300000) {
       try {
@@ -486,7 +499,7 @@ async function handleSdkReqInner() {
       const chosenKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + chosenTypes.join(",");
       // A live cached signer for exactly the chosen scopes needs no
       // passkey. Custody is only for issuing a new signer.
-      if (cachedLive && chosenKey === cacheKey) {
+      if (cachedLive && chosen.every(x => (cachedSigner.scopes || []).includes(x))) {
         log("reusing app signer for " + app);
         return sdkReply({ fid: session.fid, custody: session.custody,
           displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
