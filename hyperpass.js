@@ -283,7 +283,32 @@
       emitChange();
       return identity;
     },
+    // Prepare on connect. Invoke the returned function from a user click.
+    async prepareRoomsLogin(identity) {
+      const fid = Number(identity.fid);
+      const publicKey = "0x" + identity.appSigner?.pub;
+      if (!Number.isSafeInteger(fid) || fid <= 0 || !/^0x[0-9a-f]{64}$/.test(publicKey) ||
+          !identity.appSigner.scopes.includes("cast.publish"))
+        throw new Error("Connect with cast.publish permission");
+      async function post(body) {
+        const response = await fetch("/api/vibeshift/signer/session", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          credentials: "same-origin", body: JSON.stringify(body)
+        });
+        if (!response.ok) throw new Error("Session request failed: " + response.status);
+        return response.json();
+      }
+      const { nonce } = await post({ fid, publicKey });
+      return async () => {
+        const proof = await popupRequest({ type: "vibeshift.session", app: identity.app, fid, publicKey, nonce });
+        const result = await post({ fid, publicKey, nonce, signature: proof.signature });
+        if (result.fid !== fid) throw new Error("Unexpected session account");
+        return result;
+      };
+    },
     async request(req) {
+      if (req && (req.type === "vibeshift.session" || req.type === "rooms.identity"))
+        return popupRequest(req);
       // Public reads skip the popup entirely.
       if (req && req.type === "profile.read") {
         const j = await window.Hyperpass.node(

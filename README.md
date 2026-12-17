@@ -1,5 +1,7 @@
 # Hyperpass
 
+This fork adds [Rooms and Vibeshift login and messaging authorization](ROOMS.md). The upstream hosted demo does not include these methods.
+
 A passport for Hypersnap, opened by your passkey.
 
 Hyperpass mints a brand new Hypersnap-native FID from anywhere HTML and
@@ -119,10 +121,8 @@ KEY_ADD to 1/min/FID); only a first grant, a scope change, or an
 expired signer needs a new one. A cached grant is only reused while
 its signer is still live onchain: revoke the signer in Settings and
 the next connect shows consent again instead of silently reissuing.
-The signer seed is returned to the app and stored by the SDK in the app origin's
-localStorage. The Hyperpass server never sees it; it only relays
-signed messages. After connect, granted actions sign directly in the
-app: no popup, no iframe, no storage partitioning issues.
+The signer seed stays in the Hyperpass vault. The app receives public
+signer metadata. Browser storage partitioning may require a popup.
 
 `Hyperpass.session()` returns the cached identity synchronously (or
 null) for rendering connected state. `Hyperpass.disconnect()` clears
@@ -187,7 +187,7 @@ Notes for agents integrating this:
 - Request only the scopes the app needs at connect. Asking later for a
   new scope triggers a consent popup, and popups outside a user
   gesture may be blocked.
-- The app signer seed in localStorage can act within its scopes until
+- The app signer in the vault can act within its scopes until
   expiry or revocation. Treat app origin XSS as signer compromise
   within those scopes. Custody is never exposed to the app.
 - `score.sign` exists in the popup but is not v1.0; it waits for Snap

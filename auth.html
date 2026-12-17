@@ -149,6 +149,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="qrcode.min.js"></script>
 <script src="bip39.js"></script>
 <script src="auth-crypto.js"></script>
+<script src="rooms.js"></script>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
@@ -289,10 +290,10 @@ async function nodeCast(fid, hash) {
   return { fid: String(m.data.fid), text: m.data.castAddBody.text,
     hash: String(m.hash).replace(/^0x/, "") };
 }
-function sdkReply(result, error) {
+function sdkReply(result, error, targetOrigin = "*") {
   const target = SDK_IFRAME ? window.parent : window.opener;
   if (target) target.postMessage(
-    { type: "hyperpass-result", id: sdkReq.id, result, error }, "*");
+    { type: "hyperpass-result", id: sdkReq.id, result, error }, targetOrigin);
   sdkReq = null;
   if (!SDK_IFRAME) setTimeout(() => window.close(), 300);
 }
@@ -438,6 +439,19 @@ async function handleSdkReqInner() {
     return;
   }
   const app = String(sdkReq.app || "an app").slice(0, 64);
+  if (sdkReq.type === "vibeshift.session" || sdkReq.type === "rooms.identity") {
+    if (SDK_IFRAME || !window.opener) return sdkReply(null, "Popup required");
+    const origin = callerOrigin();
+    try {
+      const result = await roomsProof(sdkReq, {
+        A, origin, session: () => session, approve: text => window.confirm(text),
+        signer: name => vaultSigner(name, "cast.publish"), unlock: () => unlockWithPasskey()
+      });
+      return sdkReply(result, null, origin);
+    } catch (error) {
+      return sdkReply(null, error.message);
+    }
+  }
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
     const LABEL = { "cast.publish":"post casts", "cast.recast":"recast",
