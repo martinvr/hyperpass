@@ -9,7 +9,9 @@ leaderboard under an identity that is provably yours. Snap Compute will
 eventually hold leaderboard state; Hyperpass is the identity layer that
 signs score submissions into it.
 
-Live: https://auth.castrater.xyz/index.html
+Live demo: https://hyperpass.castrater.xyz
+
+SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
 
 ## What it does
 
@@ -26,7 +28,7 @@ Live: https://auth.castrater.xyz/index.html
    the bundle with a passphrase instead (PBKDF2, domain-separated from
    recovery codes; neither passphrase nor recovery code ever reaches
    the server). The server stores
-   ciphertext only (`bundles.json`). Plaintext keys never leave the popup,
+   ciphertext only. Plaintext keys never leave the popup,
    except a signer-only browser session (7 days, localStorage; custody
    is never persisted, custody actions need a fresh passkey).
 3. **Cast** — the card itself is the composer once signed in. Post cast
@@ -49,7 +51,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://auth.castrater.xyz/hyperpass.js"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -58,7 +60,7 @@ Self-hosting is one line, everything else identical:
 Hyperpass.configure({ origin: "https://pass.example.com" });
 ```
 
-Demo exercising every call: https://auth.castrater.xyz/sdk-demo.html
+Demo exercising every call: https://hyperpass.castrater.xyz/sdk-demo.html
 
 ### Standard bar: Connect / Disconnect + Settings
 
@@ -242,8 +244,7 @@ link require explicit confirmation.
 | `player.png`, `og.png` | Card posters (480x480 player, wide OG) |
 | `SPEC.md` | Design spec: key custody, flows, phases |
 | `test.js` | Crypto cross-checks, `node test.js` |
-| `Dockerfile`, `docker-compose.yml` | Container deploy, port 4471 |
-| `install.sh`, `Caddyfile.snippet` | First-time VPS install |
+| `cloudflare/` on `serverless-cloudflare` | Cloudflare Worker + Durable Objects deploy |
 
 ## Run locally
 
@@ -256,13 +257,27 @@ Passkeys require HTTPS or exactly `localhost`. Open
 
 ## Deploy
 
-Container on `127.0.0.1:4471` behind Caddy. `install.sh` does first
-setup (backs up Caddyfile, appends one vhost block, reloads Caddy).
-Later revs: extract tarball over `/opt/hypersnap-auth-card`, then
-`docker compose up -d --build`. `bundles.json` is volume-mounted and
-must never be overwritten by a deploy. Delete stale deploy tarballs
-before downloading a fresh one; the version footer in the UI and the
-first Details-log line identify the running rev.
+The live demo at https://hyperpass.castrater.xyz runs serverless on
+Cloudflare: one Worker serves the static pages and SDK, Durable Objects
+hold encrypted bundles and device-pairing state, and a small HTTP/2
+client forwards signed messages to a Hypersnap node over gRPC. No VPS,
+no Docker, no Caddy, no TLS cert management.
+
+That implementation lives on the `serverless-cloudflare` branch under
+`cloudflare/`. From that branch:
+
+```sh
+cd cloudflare
+npm install
+npx wrangler login
+npm run deploy
+```
+
+Set your own custom domain in `cloudflare/wrangler.jsonc` before
+deploying. Passkeys are bound to the hostname that created them, so
+pick the domain you intend to keep: moving to a different subdomain
+means users create a new passkey there. The relay API below is the
+same surface the Worker implements.
 
 ## Relay API
 
@@ -291,7 +306,7 @@ first Details-log line identify the running rev.
   not inside profile refresh. Card cast handoff is `#cast=<text>`;
   popup auto-posts and closes, card clears composer on `hs-cast-done`.
 - Bump `APP_VERSION` in both HTML files on every build.
-- Never commit `bundles.json`, keys, or recovery codes. Bundle
+- Never commit bundle stores, keys, or recovery codes. Bundle
   ciphertext is safe to move; recovery codes and seed phrases are not.
 
 ## Status
