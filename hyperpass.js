@@ -220,35 +220,38 @@
       const main = document.createElement("button");
       const settings = document.createElement("button");
       settings.textContent = "Settings";
-      const switchBtn = document.createElement("button");
-      switchBtn.textContent = "Switch";
       const style = "padding:8px 12px;border:1px solid var(--hyperpass-border,#ddd);" +
         "background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#111);" +
         "border-radius:var(--hyperpass-radius,6px);font:14px system-ui;cursor:pointer";
-      main.style.cssText = style; settings.style.cssText = style; switchBtn.style.cssText = style;
+      main.style.cssText = style; settings.style.cssText = style + ";display:inline-flex;gap:8px;align-items:center";
       const render = sess => {
-        main.textContent = "Connect";
-        main.style.display = sess ? "none" : "";
+        main.textContent = sess ? "Disconnect" : "Connect";
         settings.style.display = sess ? "" : "none";
-        switchBtn.style.display = sess ? "" : "none";
+        if (sess) {
+          settings.innerHTML = "";
+          const img = document.createElement("img");
+          img.alt = ""; img.style.cssText = "width:22px;height:22px;border-radius:50%;object-fit:cover";
+          if (sess.pfp) img.src = sess.pfp;
+          else window.Hyperpass.request({ type: "profile.read", fid: sess.fid })
+            .then(r => { if (r.profile.pfp) img.src = r.profile.pfp; }).catch(() => {});
+          const label = document.createElement("span");
+          label.textContent = (sess.displayName || "FID " + sess.fid) + " · Settings";
+          settings.title = "FID " + sess.fid + " account settings";
+          settings.append(img, label);
+        }
       };
       render(window.Hyperpass.session());
       window.Hyperpass.onChange(render);
       main.onclick = async () => {
         if (window.Hyperpass.session()) { window.Hyperpass.disconnect(); return; }
         main.disabled = true; main.textContent = "Connecting…";
-        try { await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [] }); }
+        try { await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [],
+          prompt: "select_account" }); }
         catch (e) {}
         main.disabled = false; render(window.Hyperpass.session());
       };
       settings.onclick = () => window.Hyperpass.account({ sections: opts.sections });
-      switchBtn.onclick = async () => {
-        switchBtn.disabled = true;
-        try { await window.Hyperpass.connect({ app: opts.app,
-          scopes: opts.scopes || [], prompt: "select_account" }); } catch (e) {}
-        switchBtn.disabled = false; render(window.Hyperpass.session());
-      };
-      wrap.append(main, switchBtn, settings);
+      wrap.append(main, settings);
       host.appendChild(wrap);
       return wrap;
     },

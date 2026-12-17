@@ -94,6 +94,7 @@ no server record, anyone can re-check it.</p>
 <p><b>Settings</b> <button id="closeSettings" class="secondary" style="float:right;width:auto;padding:6px 12px">Close</button></p>
 <p><b>Account</b></p>
 <p id="xStatus">X: checking…</p>
+<button id="settingsSwitch" class="secondary">Switch account</button>
 <button id="reverify" class="secondary">Re-verify X account</button>
 <details><summary><b>Permissions</b> <span id="signerCount"></span></summary>
 <div id="signerList">Loading signers…</div></details>
@@ -139,7 +140,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1340";
+const APP_VERSION = "v2026.12.16-1345";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -452,7 +453,7 @@ async function handleSdkReqInner() {
       if (cachedLive && chosenKey === cacheKey) {
         log("reusing app signer for " + app);
         return sdkReply({ fid: session.fid, custody: session.custody,
-          displayName: profile.display || null, handle: profile.twitter || null,
+          displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
           verified: !!profile.twitter, appSigner: cachedSigner });
       }
       if (!(await requireCustody())) {
@@ -479,7 +480,7 @@ async function handleSdkReqInner() {
       try { localStorage.setItem(chosenKey, JSON.stringify(appSigner)); } catch (e) {}
     }
     return sdkReply({ fid: session.fid, custody: session.custody,
-      displayName: profile.display || null, handle: profile.twitter || null,
+      displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
       verified: !!profile.twitter, appSigner });
   }
   if (sdkReq.type === "cast.publish") {
@@ -934,6 +935,7 @@ function switchAccount() {
 }
 $("switchAccount").onclick = switchAccount;
 $("menuSwitch").onclick = switchAccount;
+$("settingsSwitch").onclick = switchAccount;
 async function requireCustody() {
   if (session && session.custodyPriv) return true;
   log("confirm with your passkey to continue");
