@@ -159,7 +159,7 @@ composing happens in the host page.
 
 Comments widget: `Hyperpass.comments({ el: "#comments", app: "my-site" })`
 renders a comment list and composer for the current page URL as parentUrl,
-polling every 15s. The floating button disconnects on click when connected.
+loading on mount, after posting, and on manual Refresh. No background polling. The floating button disconnects on click when connected.
 On SPA hosts where End-of-page code does not rerun per route, pass
 `parentUrl` as a function; the widget watches the URL, recreates its mount
 element if the host wipes it, and remounts on the new thread. A trailing
