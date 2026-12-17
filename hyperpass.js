@@ -35,7 +35,7 @@
       { detail: { session: window.Hyperpass.session() } }));
   }
   function payloadFor(req, id) {
-    req = { ...req, node, theme: req.theme || hostTheme() };
+    req = { ...req, node, appUrl: location.href, theme: req.theme || hostTheme() };
     return btoa(JSON.stringify({ ...req, id }))
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
