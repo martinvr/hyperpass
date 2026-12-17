@@ -8,7 +8,7 @@ const publicDir = path.resolve(here, "../public");
 const assets = [
   "index.html", "auth.html", "sdk-demo.html", "hyperpass.js",
   "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
-  "player.png", "og.png",
+  "player.png", "og.png", "logo.jpg",
 ];
 
 await rm(publicDir, { recursive: true, force: true });

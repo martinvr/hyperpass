@@ -201,10 +201,10 @@
           "border:1px solid var(--hyperpass-border,#dadce0);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);" +
           "font:14px var(--hyperpass-font,system-ui)";
         const mark = () => {
-          const m = document.createElement("span");
-          m.textContent = "H"; m.setAttribute("aria-hidden", "true");
-          m.style.cssText = "display:inline-flex;width:24px;height:24px;border-radius:50%;align-items:center;" +
-            "justify-content:center;background:#ffd23f;color:#111;font-weight:800;flex:none";
+          const m = document.createElement("img");
+          m.alt = ""; m.setAttribute("aria-hidden", "true");
+          m.src = ORIGIN + "/logo.jpg";
+          m.style.cssText = "width:24px;height:24px;border-radius:6px;object-fit:cover;flex:none";
           return m;
         };
         const avatar = sess => {
