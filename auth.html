@@ -28,6 +28,8 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <p id="startTitle"><b>Step 1 of 4: your passkey</b> (one time)</p>
 <button id="unlock">Continue with passkey</button>
 <button id="create" class="secondary">Create passkey + new account</button>
+<div id="accountSwitch"></div>
+<button id="switchAccount" class="secondary">Use a different account</button>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:#ffd23f">Open this page in Safari</a>
@@ -58,6 +60,7 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <button id="menuVerify" class="secondary">Verify my X account</button>
 <button id="menuKeys" class="secondary">Settings</button>
 <p id="xVerifiedNote" style="display:none;color:#7ee2a0"></p>
+<button id="menuSwitch" class="secondary">Switch account</button>
 <button id="menuLock" class="secondary">Lock</button>
 </div>
 <div id="stepPairDone" style="display:none">
@@ -135,7 +138,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1315";
+const APP_VERSION = "v2026.12.16-1320";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -156,7 +159,14 @@ const $ = id => document.getElementById(id);
 try { $("version").textContent = APP_VERSION; } catch (e) {}
 const log = m => { $("log").textContent += m + "\n"; };
 const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch (e) { return null; } };
-const save = r => localStorage.setItem(STORE, JSON.stringify(r));
+function knownAccounts() { try { return JSON.parse(localStorage.getItem("hp-accounts") || "[]"); } catch (e) { return []; } }
+function rememberAccount(r) {
+  if (!r || !r.custody || !r.credentialId) return;
+  const list = knownAccounts().filter(a => a.custody !== r.custody);
+  list.unshift({ fid: r.fid || null, custody: r.custody, credentialId: r.credentialId });
+  try { localStorage.setItem("hp-accounts", JSON.stringify(list.slice(0, 8))); } catch (e) {}
+}
+const save = r => { localStorage.setItem(STORE, JSON.stringify(r)); rememberAccount(r); };
 
 let profileDone = false;
 let currentPanel = null;
@@ -615,6 +625,7 @@ function showStep() {
   }
   $("startHint").textContent = hasBundle ? ""
     : "Already have an account? Continue with passkey finds it on this device, even in incognito. New here? Create one below.";
+  renderAccountSwitch();
   $("statusLine").textContent = !session ? "Not signed in"
     : !session.fid ? "Keys ready. One step left: register."
     : "Signed in as FID " + session.fid;
@@ -846,14 +857,14 @@ async function resolveFid(rec) {
   } catch (e) {}
   return rec;
 }
-async function unlockWithPasskey() {
+async function unlockWithPasskey(onlyCredentialId) {
   if (!originGuard()) return;
   try {
     let rec = load();
     // No local bundle (incognito, new browser profile, cleared storage):
     // discoverable passkey assertion, then fetch the encrypted bundle the
     // relay stores under that credential ID. Ciphertext only, PRF decrypts.
-    const { credentialId, prf } = await prfOutput(rec && rec.credentialId);
+    const { credentialId, prf } = await prfOutput(onlyCredentialId || (rec && rec.credentialId));
     if (!prf) return log("no PRF output from this passkey provider.");
     if (!rec || rec.credentialId !== credentialId) {
       rec = await relay("/api/bundle/" + credentialId);
@@ -889,7 +900,35 @@ async function unlockWithPasskey() {
     return false;
   }
 }
-$("unlock").onclick = unlockWithPasskey;
+$("unlock").onclick = () => unlockWithPasskey();
+function renderAccountSwitch() {
+  const box = $("accountSwitch"); if (!box) return;
+  rememberAccount(load());
+  const current = load();
+  const others = knownAccounts().filter(a => !current || a.custody !== current.custody);
+  box.innerHTML = "";
+  for (const a of others) {
+    const b = document.createElement("button");
+    b.className = "secondary";
+    b.textContent = "Switch to FID " + (a.fid || a.custody.slice(0, 10) + "...");
+    b.onclick = async () => {
+      session = null; setSession(null);
+      const ok = await unlockWithPasskey(a.credentialId);
+      if (!ok) renderAccountSwitch();
+    };
+    box.appendChild(b);
+  }
+  $("switchAccount").style.display = others.length ? "none" : "";
+}
+function switchAccount() {
+  session = null; setSession(null);
+  try { localStorage.removeItem(STORE); } catch (e) {}
+  showPanel("stepStart"); showStep(); renderAccountSwitch();
+  $("startHint").textContent = "Pick the passkey for the account you want. Each FID has its own passkey here, no code or phrase needed.";
+  unlockWithPasskey();
+}
+$("switchAccount").onclick = switchAccount;
+$("menuSwitch").onclick = switchAccount;
 async function requireCustody() {
   if (session && session.custodyPriv) return true;
   log("confirm with your passkey to continue");
