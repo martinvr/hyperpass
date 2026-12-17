@@ -69,7 +69,7 @@ Most apps should not hand-roll connect state. `Hyperpass.bar` is the
 standard flow, and the demo page uses it exactly as any app would:
 
 ```js
-Hyperpass.bar({
+Hyperpass.button({
   el: document.getElementById("hpbar"),
   app: "my-game",
   scopes: ["cast.publish", "reaction.like", "link.follow"],
@@ -338,3 +338,20 @@ Working prototype, proven live Dec 2026: FIDs minted in-post, passkey
 unlock, casting from the card, trustless X verification, recovery and
 seed export. Next: signed score submission for game leaderboards,
 existing-FID flow, signer-origin separation, code pinning + CSP.
+
+
+### Standard sign-in affordance
+
+`Hyperpass.button({ el, app, scopes })` renders the standard
+"Sign in with Hyperpass" button: mark and label signed out, pfp and
+name signed in, with Switch account, Settings, and Disconnect in its
+menu. `Hyperpass.bar(...)` is the same affordance inline, kept for
+compatibility. Theme it with `--hyperpass-surface`, `--hyperpass-fg`,
+`--hyperpass-border`, `--hyperpass-radius`, and `--hyperpass-font`;
+pass `label` to override the signed-out text.
+
+`Hyperpass.identityChip(el, { prefix: "Posting as" })` renders pfp,
+name, and FID for the connected account and updates on change. Put it
+at the point of action, such as above a comment composer, so the user
+knows who is about to speak. Apps own layout and presentation around
+these affordances; the SDK owns the sign-in identity surface.

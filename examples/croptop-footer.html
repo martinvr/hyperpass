@@ -53,20 +53,7 @@
     walk("root", 0);
   }
   function gate() {
-    const sess = Hyperpass.session();
-    const on = !!sess;
-    who.innerHTML = "";
-    if (sess) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.style.cssText = "width:26px;height:26px;border-radius:50%;object-fit:cover;vertical-align:middle";
-      if (sess.pfp) img.src = sess.pfp;
-      else Hyperpass.request({ type: "profile.read", fid: sess.fid })
-        .then(r => { if (r.profile.pfp) img.src = r.profile.pfp; }).catch(() => {});
-      const label = document.createElement("span");
-      label.textContent = " Posting as " + (sess.displayName || "FID " + sess.fid) + " · FID " + sess.fid;
-      who.append(img, label);
-    } else who.textContent = "Not connected";
+    const on = !!Hyperpass.session();
     box.disabled = !on;
     box.placeholder = on ? "Comment on Hypersnap..." : "Connect to comment";
     post.textContent = on ? "Post comment" : "Connect to comment";
@@ -77,7 +64,8 @@
     host.style.cssText = "max-width:720px;margin:40px auto;padding:0 16px;font:16px system-ui;color:#111";
     list = document.createElement("div");
     who = document.createElement("div");
-    who.style.cssText = "margin-top:16px;font-size:.92em;opacity:.85";
+    who.style.cssText = "margin-top:16px";
+    Hyperpass.identityChip(who, { prefix: "Posting as" });
     box = document.createElement("textarea");
     box.maxLength = 320;
     box.style.cssText = "width:100%;box-sizing:border-box;padding:10px;font:inherit;margin-top:8px";

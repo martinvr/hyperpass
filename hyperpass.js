@@ -181,31 +181,114 @@
       });
     },
     button(opts) {
+      opts = opts || {};
       const mount = () => {
-        if (document.getElementById("hyperpass-btn")) return;
+        if (!opts.el && document.getElementById("hyperpass-btn")) return;
+        const wrap = document.createElement("span");
+        wrap.style.cssText = "position:relative;display:inline-flex";
         const b = document.createElement("button");
-        b.id = "hyperpass-btn";
-        b.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;" +
-          "padding:12px 18px;border:1px solid var(--hyperpass-border,transparent);cursor:pointer;" +
-          "background:var(--hyperpass-bg,#111827);color:var(--hyperpass-on-bg,#fff);font:600 15px var(--hyperpass-font,system-ui);border-radius:var(--hyperpass-radius,999px);box-shadow:0 4px 16px rgba(0,0,0,.25)";
-        const render = () => {
-          const s = window.Hyperpass.session();
-          b.textContent = s ? ("FID " + s.fid) : "Connect with Hyperpass";
+        if (!opts.el) b.id = "hyperpass-btn";
+        b.type = "button";
+        b.style.cssText = (opts.el ? "" : "position:fixed;right:16px;bottom:16px;z-index:99999;") +
+          "display:inline-flex;gap:10px;align-items:center;padding:10px 16px;" +
+          "border:1px solid var(--hyperpass-border,#dadce0);cursor:pointer;" +
+          "background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#1f1f1f);" +
+          "font:500 15px var(--hyperpass-font,system-ui);border-radius:var(--hyperpass-radius,999px);" +
+          "box-shadow:0 1px 3px rgba(0,0,0,.18)";
+        const menu = document.createElement("div");
+        menu.style.cssText = "display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:100000;" +
+          "min-width:210px;padding:6px;background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#1f1f1f);" +
+          "border:1px solid var(--hyperpass-border,#dadce0);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);" +
+          "font:14px var(--hyperpass-font,system-ui)";
+        const mark = () => {
+          const m = document.createElement("span");
+          m.textContent = "H"; m.setAttribute("aria-hidden", "true");
+          m.style.cssText = "display:inline-flex;width:24px;height:24px;border-radius:50%;align-items:center;" +
+            "justify-content:center;background:#ffd23f;color:#111;font-weight:800;flex:none";
+          return m;
         };
-        b.onclick = async () => {
-          if (window.Hyperpass.session()) {
-            window.Hyperpass.disconnect(); render();
+        const avatar = sess => {
+          const img = document.createElement("img");
+          img.alt = "";
+          img.style.cssText = "width:26px;height:26px;border-radius:50%;object-fit:cover;flex:none;background:#eee";
+          if (sess.pfp) img.src = sess.pfp;
+          else window.Hyperpass.request({ type: "profile.read", fid: sess.fid })
+            .then(r => { if (r.profile.pfp) img.src = r.profile.pfp; }).catch(() => {});
+          return img;
+        };
+        const item = (label, fn) => {
+          const x = document.createElement("button");
+          x.type = "button"; x.textContent = label;
+          x.style.cssText = "display:block;width:100%;text-align:left;padding:10px 12px;border:0;" +
+            "background:transparent;color:inherit;font:inherit;border-radius:8px;cursor:pointer";
+          x.onmouseenter = () => x.style.background = "rgba(127,127,127,.14)";
+          x.onmouseleave = () => x.style.background = "transparent";
+          x.onclick = () => { menu.style.display = "none"; fn(); };
+          return x;
+        };
+        const connect = async () => {
+          b.disabled = true;
+          try { await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [],
+            prompt: "select_account" }); } catch (e) {}
+          b.disabled = false; render(window.Hyperpass.session());
+        };
+        const render = sess => {
+          b.innerHTML = ""; menu.innerHTML = "";
+          if (!sess) {
+            b.append(mark(), document.createTextNode(opts.label || "Sign in with Hyperpass"));
+            b.title = "Sign in with your Hypersnap account";
+            menu.style.display = "none";
             return;
           }
-          b.disabled = true; b.textContent = "Connecting...";
-          try { await window.Hyperpass.connect(opts || {}); } catch (e) {}
-          b.disabled = false; render();
+          const name = document.createElement("span");
+          name.textContent = sess.displayName || "FID " + sess.fid;
+          const chev = document.createElement("span");
+          chev.textContent = "\u25be"; chev.setAttribute("aria-hidden", "true");
+          b.append(avatar(sess), name, chev);
+          b.title = "FID " + sess.fid;
+          const head = document.createElement("div");
+          head.style.cssText = "padding:10px 12px;opacity:.75;font-size:.9em";
+          head.textContent = (sess.displayName || "Hypersnap account") + " \u00b7 FID " + sess.fid;
+          menu.append(head,
+            item("Switch account", connect),
+            item("Settings", () => window.Hyperpass.account({ sections: opts.sections })),
+            item("Disconnect", () => window.Hyperpass.disconnect()));
         };
-        render();
-        document.body.appendChild(b);
+        b.onclick = () => {
+          if (!window.Hyperpass.session()) { connect(); return; }
+          menu.style.display = menu.style.display === "none" ? "block" : "none";
+        };
+        document.addEventListener("click", e => {
+          if (!wrap.contains(e.target)) menu.style.display = "none";
+        });
+        render(window.Hyperpass.session());
+        window.Hyperpass.onChange(render);
+        wrap.append(b, menu);
+        (opts.el || document.body).appendChild(wrap);
+        return wrap;
       };
-      if (document.body) mount();
-      else document.addEventListener("DOMContentLoaded", mount);
+      if (document.body) return mount();
+      document.addEventListener("DOMContentLoaded", mount);
+    },
+    identityChip(el, opts) {
+      opts = opts || {};
+      const render = sess => {
+        el.innerHTML = "";
+        el.style.cssText = "display:inline-flex;gap:8px;align-items:center;font:14px var(--hyperpass-font,system-ui);color:var(--hyperpass-fg,inherit)";
+        if (!sess) { el.textContent = opts.signedOut || "Not connected"; return; }
+        const img = document.createElement("img");
+        img.alt = "";
+        img.style.cssText = "width:26px;height:26px;border-radius:50%;object-fit:cover;background:#eee";
+        if (sess.pfp) img.src = sess.pfp;
+        else window.Hyperpass.request({ type: "profile.read", fid: sess.fid })
+          .then(r => { if (r.profile.pfp) img.src = r.profile.pfp; }).catch(() => {});
+        const label = document.createElement("span");
+        label.textContent = (opts.prefix ? opts.prefix + " " : "") +
+          (sess.displayName || "FID " + sess.fid) + " \u00b7 FID " + sess.fid;
+        el.append(img, label);
+      };
+      render(window.Hyperpass.session());
+      return window.Hyperpass.onChange(render);
     },
     onChange(fn) {
       const h = e => fn(e.detail.session);
@@ -213,47 +296,9 @@
       return () => window.removeEventListener("hyperpass-change", h);
     },
     bar(opts) {
-      opts = opts || {};
-      const host = opts.el || document.body;
-      const wrap = document.createElement("span");
-      wrap.style.cssText = "display:inline-flex;gap:8px;align-items:center";
-      const main = document.createElement("button");
-      const settings = document.createElement("button");
-      settings.textContent = "Settings";
-      const style = "padding:8px 12px;border:1px solid var(--hyperpass-border,#ddd);" +
-        "background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#111);" +
-        "border-radius:var(--hyperpass-radius,6px);font:14px system-ui;cursor:pointer";
-      main.style.cssText = style; settings.style.cssText = style + ";display:inline-flex;gap:8px;align-items:center";
-      const render = sess => {
-        main.textContent = sess ? "Disconnect" : "Connect";
-        settings.style.display = sess ? "" : "none";
-        if (sess) {
-          settings.innerHTML = "";
-          const img = document.createElement("img");
-          img.alt = ""; img.style.cssText = "width:22px;height:22px;border-radius:50%;object-fit:cover";
-          if (sess.pfp) img.src = sess.pfp;
-          else window.Hyperpass.request({ type: "profile.read", fid: sess.fid })
-            .then(r => { if (r.profile.pfp) img.src = r.profile.pfp; }).catch(() => {});
-          const label = document.createElement("span");
-          label.textContent = (sess.displayName || "FID " + sess.fid) + " · Settings";
-          settings.title = "FID " + sess.fid + " account settings";
-          settings.append(img, label);
-        }
-      };
-      render(window.Hyperpass.session());
-      window.Hyperpass.onChange(render);
-      main.onclick = async () => {
-        if (window.Hyperpass.session()) { window.Hyperpass.disconnect(); return; }
-        main.disabled = true; main.textContent = "Connecting…";
-        try { await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [],
-          prompt: "select_account" }); }
-        catch (e) {}
-        main.disabled = false; render(window.Hyperpass.session());
-      };
-      settings.onclick = () => window.Hyperpass.account({ sections: opts.sections });
-      wrap.append(main, settings);
-      host.appendChild(wrap);
-      return wrap;
+      // Standard affordance, inline. Kept for compatibility: one
+      // Sign in with Hyperpass button, account menu when connected.
+      return window.Hyperpass.button(opts || {});
     },
     account(opts) {
       const theme = btoa(JSON.stringify(hostTheme())).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
