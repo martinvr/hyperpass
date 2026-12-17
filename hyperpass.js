@@ -292,6 +292,18 @@
       // Signer vault: the scoped app signer seed lives on the
       // Hyperpass origin. Silent requests sign in a hidden iframe
       // there; the app page only ever receives results.
+      // Dedupe identical in-flight writes. A host page with a double-
+      // bound submit handler must not cast twice while the vault
+      // round trip is slower than local signing was.
+      const dedupeKey = JSON.stringify(req);
+      if (window.__hpInflight && window.__hpInflight.key === dedupeKey &&
+          Date.now() - window.__hpInflight.at < 15000)
+        return window.__hpInflight.promise;
+      const promise = window.Hyperpass.__requestOnce(req);
+      window.__hpInflight = { key: dedupeKey, at: Date.now(), promise };
+      return promise;
+    },
+    async __requestOnce(req) {
       const sess = window.Hyperpass.session();
       const app = req.app || (sess && sess.app) || location.hostname;
       try { return await iframeRequest({ ...req, app }); }
