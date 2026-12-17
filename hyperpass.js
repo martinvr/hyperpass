@@ -1,14 +1,15 @@
 /* Hyperpass SDK — Sign in with Hypersnap as a script tag.
    Usage:
-     <script src="https://auth.castrater.xyz/hyperpass.js"></script>
+     <script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
      const id = await Hyperpass.connect({ app: "my-game" });
      await Hyperpass.request({ type: "cast.publish", text: "hello" });
      const proof = await Hyperpass.request({ type: "score.sign", game: "my-game", score: 123 });
-   Self-host: Hyperpass.configure({ origin: "https://pass.example.com" });
+   Self-host: Hyperpass.configure({ origin: "https://pass.example.com", node: "https://haatz.quilibrium.com" });
    The app never sees keys. The popup is the trust boundary. */
 (function () {
   "use strict";
-  let origin = "https://auth.castrater.xyz";
+  let origin = "https://hyperpass.castrater.xyz";
+  let node = "https://hypersnap.castrater.xyz";
   let seq = 0;
   const pending = new Map();
   window.addEventListener("message", e => {
@@ -32,7 +33,7 @@
       { detail: { session: window.Hyperpass.session() } }));
   }
   function payloadFor(req, id) {
-    req = { ...req, theme: req.theme || hostTheme() };
+    req = { ...req, node, theme: req.theme || hostTheme() };
     return btoa(JSON.stringify({ ...req, id }))
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
@@ -144,7 +145,17 @@
   }
 
   window.Hyperpass = {
-    configure(opts) { if (opts && opts.origin) origin = opts.origin.replace(/\/$/, ""); },
+    configure(opts) {
+      if (opts && opts.origin) origin = opts.origin.replace(/\/$/, "");
+      if (opts && opts.node) node = opts.node.replace(/\/$/, "");
+    },
+    // Public reads go straight to a Hypersnap node REST API, never
+    // through the Hyperpass relay. Any node works; configure({node}).
+    async node(path) {
+      const r = await fetch(node + (path[0] === "/" ? path : "/" + path));
+      if (!r.ok) throw new Error("node read failed " + r.status);
+      return r.json();
+    },
     session() {
       try {
         const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
@@ -152,12 +163,22 @@
       } catch (e) { return null; }
     },
     async casts(opts) {
-      const q = new URLSearchParams();
-      if (opts && opts.parentUrl) q.set("parentUrl", opts.parentUrl);
-      if (opts && opts.parentFid) { q.set("parentFid", opts.parentFid); q.set("parentHash", opts.parentHash); }
-      const r = await fetch(origin + "/api/casts?" + q.toString());
-      if (!r.ok) throw new Error("casts read failed");
-      return (await r.json()).casts || [];
+      const q = new URLSearchParams({ pageSize: "50", reverse: "true" });
+      if (opts && opts.parentUrl) q.set("url", opts.parentUrl);
+      else if (opts && opts.parentFid) {
+        q.set("fid", opts.parentFid);
+        q.set("hash", String(opts.parentHash).startsWith("0x") ? opts.parentHash : "0x" + opts.parentHash);
+      } else throw new Error("parentUrl or parentFid+parentHash required");
+      const j = await window.Hyperpass.node("/v1/castsByParent?" + q.toString());
+      return (j.messages || []).map(m => {
+        const b = (m.data && m.data.castAddBody) || {};
+        const parent = b.parentCastId || null;
+        return { fid: String(m.data.fid), hash: String(m.hash).replace(/^0x/, ""),
+          text: b.text || "", timestamp: m.data.timestamp,
+          parentFid: parent ? String(parent.fid) : null,
+          parentHash: parent ? String(parent.hash).replace(/^0x/, "") : null,
+          parentUrl: b.parentUrl || null };
+      });
     },
     button(opts) {
       const mount = () => {
@@ -185,148 +206,6 @@
       };
       if (document.body) mount();
       else document.addEventListener("DOMContentLoaded", mount);
-    },
-    comments(opts) {
-      // parentUrl may be a string or a function re-evaluated on SPA
-      // navigation, so one call survives client-side route changes
-      // (Croptop: home -> post never reruns End-of-page code).
-      let lastHref = "", lastParent = "";
-      const resolveParent = () => {
-        let u = typeof opts.parentUrl === "function" ? opts.parentUrl() : opts.parentUrl;
-        u = String(u || location.href);
-        // Croptop canonical post URL appends "/" after ?id=<uuid>;
-        // that slash must not split the thread into a second parentUrl.
-        return u.replace(/(\?[^#]*?)\/$/, "$1");
-      };
-      const findHost = () =>
-        typeof opts.el === "string" ? document.querySelector(opts.el) : opts.el;
-      const ensureHost = () => {
-        let host = findHost();
-        if (!host && typeof opts.el === "string" && opts.el[0] === "#" && document.body) {
-          host = document.createElement("div");
-          host.id = opts.el.slice(1);
-          host.style.cssText = "max-width:720px;margin:40px auto;padding:0 16px;font:16px system-ui";
-          document.body.appendChild(host);
-        }
-        return host;
-      };
-      const mount = async () => {
-        const host = ensureHost();
-        if (!host) return;
-        const parentUrl = resolveParent();
-        lastHref = location.href; lastParent = parentUrl;
-        host.innerHTML = "";
-        const list = document.createElement("div");
-        const box = document.createElement("textarea");
-        box.placeholder = "Comment on Hypersnap..."; box.maxLength = 320;
-        box.style.cssText = "width:100%;box-sizing:border-box;padding:10px;font:inherit;background:var(--hyperpass-surface,transparent);color:inherit;border:1px solid var(--hyperpass-border,#ccc);border-radius:var(--hyperpass-radius,8px)";
-        const post = document.createElement("button");
-        post.textContent = "Post comment";
-        post.style.cssText = "margin-top:8px;padding:10px 16px;cursor:pointer;background:var(--hyperpass-bg,#111827);color:var(--hyperpass-on-bg,#fff);border:1px solid var(--hyperpass-border,transparent);border-radius:var(--hyperpass-radius,8px);font:inherit";
-        const refresh = document.createElement("button");
-        refresh.textContent = "Refresh";
-        refresh.style.cssText = "margin-top:8px;margin-left:8px;padding:10px 16px;cursor:pointer;background:transparent;color:inherit;border:1px solid var(--hyperpass-border,#ccc);border-radius:var(--hyperpass-radius,8px);font:inherit";
-        post.onclick = async () => {
-          if (!box.value.trim()) return;
-          post.disabled = true; post.textContent = "Posting...";
-          try {
-            if (!window.Hyperpass.session())
-              await window.Hyperpass.connect({ app: opts.app, scopes: ["cast.publish"] });
-            const existing = await window.Hyperpass.casts({ parentUrl }).catch(() => []);
-            const root = existing.length ? existing[existing.length - 1] : null;
-            await window.Hyperpass.request({ type: "cast.publish", app: opts.app,
-              text: box.value.trim(),
-              ...(root ? { parentFid: root.fid, parentHash: root.hash }
-                       : { parentUrl }),
-              embedUrl: opts.embedUrl || location.href });
-            box.value = ""; await load();
-          } catch (e) { post.textContent = "Failed, retry"; }
-          post.disabled = false;
-          if (post.textContent === "Posting...") post.textContent = "Post comment";
-        };
-        const load = async () => {
-          let casts = await window.Hyperpass.casts({ parentUrl }).catch(() => []);
-          const seen = new Set(casts.map(c => c.hash));
-          let frontier = casts.slice();
-          for (let depth = 0; depth < 5 && frontier.length; depth++) {
-            const next = [];
-            for (const parent of frontier) {
-              const replies = await window.Hyperpass.casts(
-                { parentFid: parent.fid, parentHash: parent.hash }).catch(() => []);
-              for (const r of replies) if (!seen.has(r.hash)) {
-                seen.add(r.hash); casts.push(r); next.push(r);
-              }
-            }
-            frontier = next;
-          }
-          list.innerHTML = casts.length ? "" : "<p>No comments yet.</p>";
-          const byHash = new Map(casts.map(c => [c.hash, c]));
-          const kids = new Map();
-          for (const c of casts) {
-            const key = c.parentHash && byHash.has(c.parentHash) ? c.parentHash : "root";
-            if (!kids.has(key)) kids.set(key, []);
-            kids.get(key).push(c);
-          }
-          for (const arr of kids.values()) arr.sort((a, b) => a.timestamp - b.timestamp);
-          const sorted = [];
-          const walk = key => { for (const c of kids.get(key) || []) { sorted.push(c); walk(c.hash); } };
-          walk("root");
-          for (const c of sorted) {
-            const d = document.createElement("div");
-            const depthOf = cast => {
-              let dpt = 0, cur = cast;
-              while (cur && cur.parentHash && dpt < 5) {
-                cur = casts.find(x => x.hash === cur.parentHash);
-                if (cur) dpt++;
-              }
-              return dpt;
-            };
-            d.style.cssText = "padding:8px 0;border-bottom:1px solid var(--hyperpass-border,#ddd);margin-left:" +
-              (depthOf(c) * 24) + "px";
-            const who = document.createElement("b"); who.textContent = "FID " + c.fid;
-            const avatar = document.createElement("img");
-            avatar.style.cssText = "width:28px;height:28px;border-radius:50%;vertical-align:middle;margin-right:8px;object-fit:cover";
-            avatar.alt = "";
-            window.Hyperpass.request({ type: "profile.read", fid: c.fid }).then(pr => {
-              const prof = (pr && pr.profile) || {};
-              if (prof.pfp) avatar.src = prof.pfp;
-              if (prof.display) who.textContent = prof.display;
-            }).catch(() => {});
-            const when = document.createElement("span");
-            when.style.cssText = "opacity:.6;font-size:.85em;margin-left:8px";
-            const secs = Math.max(0, Date.now() / 1000 - (c.timestamp + 1609459200));
-            when.textContent = secs < 60 ? "just now" :
-              secs < 3600 ? Math.floor(secs / 60) + "m ago" :
-              secs < 86400 ? Math.floor(secs / 3600) + "h ago" :
-              new Date((c.timestamp + 1609459200) * 1000).toLocaleDateString();
-            const txt = document.createElement("div");
-            txt.textContent = c.text.replace(/https?:\/\/\S+/g, "[external link]");
-            d.append(avatar, who, when, txt); list.appendChild(d);
-          }
-        };
-        const gate = () => {
-          const connected = !!window.Hyperpass.session();
-          box.disabled = !connected;
-          post.disabled = !connected;
-          box.placeholder = connected ? "Comment on Hypersnap..." : "Connect to comment";
-          post.textContent = connected ? "Post comment" : "Connect to comment";
-        };
-        window.Hyperpass.onChange(gate);
-        refresh.onclick = async () => { refresh.disabled = true; await load(); refresh.disabled = false; };
-        host.append(list, box, post, refresh);
-        gate();
-        await load();
-      };
-      const start = () => {
-        mount();
-        if (opts.watch === false) return;
-        setInterval(() => {
-          if (location.href !== lastHref || !findHost() ||
-              resolveParent() !== lastParent) mount();
-        }, 1000);
-      };
-      if (document.body) start();
-      else document.addEventListener("DOMContentLoaded", start);
     },
     onChange(fn) {
       const h = e => fn(e.detail.session);
@@ -385,9 +264,19 @@
       if (direct) return direct;
       // Public reads skip the popup entirely.
       if (req && req.type === "profile.read") {
-        const r = await fetch(origin + "/api/profile?fid=" + encodeURIComponent(req.fid));
-        if (!r.ok) throw new Error("profile read failed");
-        return { fid: req.fid, profile: (await r.json()).profile || {} };
+        const j = await window.Hyperpass.node(
+          "/v1/userDataByFid?fid=" + encodeURIComponent(req.fid));
+        const names = { USER_DATA_TYPE_PFP: "pfp", USER_DATA_TYPE_DISPLAY: "display",
+          USER_DATA_TYPE_BIO: "bio", USER_DATA_TYPE_URL: "url",
+          USER_DATA_TYPE_USERNAME: "username", USER_DATA_TYPE_LOCATION: "location",
+          USER_DATA_TYPE_TWITTER: "twitter", USER_DATA_TYPE_GITHUB: "github",
+          USER_DATA_TYPE_BANNER: "banner" };
+        const profile = {};
+        for (const m of j.messages || []) {
+          const b = m.data && m.data.userDataBody;
+          if (b) profile[names[b.type] || b.type] = b.value;
+        }
+        return { fid: req.fid, profile };
       }
       // Authorize only: popup grants signer, app executes direct.
       await window.Hyperpass.connect({ app: req.app, scopes: [req.type] });
