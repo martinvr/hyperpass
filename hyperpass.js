@@ -298,10 +298,16 @@
       catch (e) {
         if (e.message !== "consent-required") throw e;
       }
-      // Consent or a fresh signer is owed: popup authorizes, then the
-      // vault signs silently.
+      // The vault iframe may not see popup-written storage: browsers
+      // partition third-party iframe storage by top-level site. Fall
+      // back to the popup, which signs with the same scoped vault
+      // signer in first-party storage and closes itself.
+      try { return await popupRequest({ ...req, app }); }
+      catch (e) {
+        if (e.message !== "consent-required") throw e;
+      }
       await window.Hyperpass.connect({ app, scopes: [req.type] });
-      return iframeRequest({ ...req, app });
+      return popupRequest({ ...req, app });
     },
   };
 })();
