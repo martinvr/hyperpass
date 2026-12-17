@@ -246,7 +246,7 @@ link require explicit confirmation.
 | `player.png`, `og.png` | Card posters (480x480 player, wide OG) |
 | `SPEC.md` | Design spec: key custody, flows, phases |
 | `test.js` | Crypto cross-checks, `node test.js` |
-| `cloudflare/` on `serverless-cloudflare` | Cloudflare Worker + Durable Objects deploy |
+| `cloudflare/` | Cloudflare Worker + Durable Objects deploy option |
 
 ## Run locally
 
@@ -259,14 +259,17 @@ Passkeys require HTTPS or exactly `localhost`. Open
 
 ## Deploy
 
-The live demo at https://hyperpass.castrater.xyz runs serverless on
-Cloudflare: one Worker serves the static pages and SDK, Durable Objects
-hold encrypted bundles and device-pairing state, and a small HTTP/2
-client forwards signed messages to a Hypersnap node over gRPC. No VPS,
-no Docker, no Caddy, no TLS cert management.
+One frontend, one SDK, two interchangeable relay backends behind the
+same origin and API. Apps only choose an origin; they cannot tell which
+backend serves it. Our live system runs the Cloudflare option at
+https://hyperpass.castrater.xyz.
 
-That implementation lives on the `serverless-cloudflare` branch under
-`cloudflare/`. From that branch:
+### Option A: Cloudflare (what we run)
+
+One Worker serves the static pages and SDK, Durable Objects hold
+encrypted bundles and device-pairing state, and a small HTTP/2 client
+forwards signed messages to a Hypersnap node over gRPC. No VPS, no
+Docker, no Caddy, no TLS cert management.
 
 ```sh
 cd cloudflare
@@ -276,10 +279,24 @@ npm run deploy
 ```
 
 Set your own custom domain in `cloudflare/wrangler.jsonc` before
-deploying. Passkeys are bound to the hostname that created them, so
-pick the domain you intend to keep: moving to a different subdomain
-means users create a new passkey there. The relay API below is the
-same surface the Worker implements.
+deploying. It currently contains our `hyperpass.castrater.xyz`.
+Passkeys are bound to the hostname that created them, so pick the
+domain you intend to keep: moving to a different subdomain means users
+create a new passkey there.
+
+### Option B: your own server (Docker)
+
+`relay.py` plus the static files in one container, behind your own
+HTTPS reverse proxy:
+
+```sh
+docker compose up -d --build   # 127.0.0.1:4471
+```
+
+Point your proxy at it, keep the bundle volume backed up, and set
+`HS_GRPC` to your Hypersnap node gRPC endpoint. `install.sh` and
+`Caddyfile.snippet` show one first-time setup. Same passkey hostname
+warning as above.
 
 ## Relay API
 
