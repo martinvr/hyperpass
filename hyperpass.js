@@ -138,10 +138,10 @@
           "border:1px solid var(--hyperpass-border,#dadce0);cursor:pointer;" +
           "background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#1f1f1f);" +
           "font:500 15px var(--hyperpass-font,system-ui);border-radius:var(--hyperpass-radius,999px);" +
-          "box-shadow:0 1px 3px rgba(0,0,0,.18)";
+          "box-shadow:0 1px 3px rgba(0,0,0,.18);max-width:min(280px,calc(100vw - 24px));box-sizing:border-box;white-space:nowrap";
         const menu = document.createElement("div");
         menu.style.cssText = "display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:100000;" +
-          "min-width:210px;padding:6px;background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#1f1f1f);" +
+          "width:min(260px,calc(100vw - 24px));box-sizing:border-box;padding:6px;background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#1f1f1f);" +
           "border:1px solid var(--hyperpass-border,#dadce0);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);" +
           "font:14px var(--hyperpass-font,system-ui)";
         const mark = () => {
@@ -189,6 +189,7 @@
             return;
           }
           const name = document.createElement("span");
+          name.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0";
           name.textContent = sess.displayName || "FID " + sess.fid;
           const chev = document.createElement("span");
           chev.textContent = "\u25be"; chev.setAttribute("aria-hidden", "true");
@@ -204,7 +205,17 @@
         };
         b.onclick = () => {
           if (!window.Hyperpass.session()) { connect(); return; }
-          menu.style.display = menu.style.display === "none" ? "block" : "none";
+          const opening = menu.style.display === "none";
+          menu.style.display = opening ? "block" : "none";
+          if (opening) {
+            // Keep the menu on screen on narrow viewports even when
+            // the host mount point sits near the left edge.
+            menu.style.transform = "";
+            const r = menu.getBoundingClientRect();
+            if (r.left < 8) menu.style.transform = "translateX(" + (8 - r.left) + "px)";
+            else if (r.right > innerWidth - 8)
+              menu.style.transform = "translateX(" + (innerWidth - 8 - r.right) + "px)";
+          }
         };
         document.addEventListener("click", e => {
           if (!wrap.contains(e.target)) menu.style.display = "none";
