@@ -34,6 +34,15 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:#ffd23f">Open this page in Safari</a>
 and unlock there, or use your recovery code below.</p>
+<div id="stranded" style="display:none;background:var(--hp-surface,#141a30);border:2px solid var(--hp-border,#2a3460);border-radius:10px;padding:14px;margin:12px 0">
+<p><b>Passkey not found here?</b><br>Your account is not gone. In-app browsers (Discord, X) often cannot see passkeys that exist on this phone. Do not create a new account unless you want a second FID.</p>
+<button id="bringAccount">Bring my account from another device</button>
+<div id="bringQr" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center"></div>
+<p id="bringNote"></p>
+<a href="/auth.html" target="_blank" style="color:#ffd23f">Open Hyperpass in your browser instead</a>
+<p>Or open Other ways in below for recovery code, passphrase, or bundle import.</p>
+</div>
+<button id="approvePair" style="display:none">Approve pairing for my other device</button>
 <details id="otherWays"><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Other ways in</summary>
 <input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover" class="secondary">Unlock with recovery code</button>
@@ -140,7 +149,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1525";
+const APP_VERSION = "v2026.12.17-0900";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -187,7 +196,12 @@ function applyPendingCast() {
   log("posting cast from the card");
   setTimeout(() => $("cast").click(), 50);
 }
-window.addEventListener("hashchange", () => { readPendingCast(); applyPendingCast(); });
+window.addEventListener("hashchange", () => { if (location.hash.startsWith("#pair-approve=")) {
+  const token = location.hash.slice(14);
+  history.replaceState(null, "", location.pathname);
+  setTimeout(() => approvePairing(token).catch(e => log("pairing failed: " + e.message)), 100);
+}
+readPendingCast(); applyPendingCast(); });
 
 let sdkReq = null;
 let sdkStage = null; // consent | passkey | account-options
@@ -963,7 +977,8 @@ async function unlockWithPasskey(onlyCredentialId) {
     if (sdkReq) sdkStage = "account-options";
     showPanel("stepStart"); showStep();
     $("startHint").textContent =
-      "No account here, or want a different one? Create a new account below, or open Other ways in for recovery.";
+      "No passkey found here. Bring your account from another device, open this in your browser, or use recovery below. Creating a new account makes a second FID.";
+    $("stranded").style.display = "block";
     return false;
   }
 }
@@ -1509,6 +1524,90 @@ async function pairCode(shared, pairId) {
     A.concat(shared, A.enc.encode(pairId))));
   return String(((h[0] << 16) | (h[1] << 8) | h[2]) % 1000000).padStart(6, "0");
 }
+async function pairIdFor(token) {
+  return A.hex(new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", A.enc.encode(token)))).slice(0, 32);
+}
+$("bringAccount").onclick = async () => {
+  try {
+    const token = A.b64(A.rand(24));
+    const pairId = await pairIdFor(token);
+    const kp = await ecdhKeyPair();
+    await relay("/api/pair-request", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: pairId,
+        pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+    const url = location.origin + location.pathname + "#pair-approve=" + token;
+    const qr = qrcode(0, "M"); qr.addData(url); qr.make();
+    $("bringQr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+    $("bringQr").style.display = "block";
+    $("bringNote").textContent = "On a device where you are signed in, scan this QR or open: " + url + " Expires in 5 minutes.";
+    let sealed = null, otherPub = null, shown = false;
+    for (let i = 0; i < 150 && !sealed; i++) {
+      await sleep(2000);
+      const st = await relay("/api/pair/" + pairId).catch(() => null);
+      if (st && st.desktopPub && !shown) {
+        shown = true;
+        const sh = await ecdhShared(kp.privateKey, st.desktopPub);
+        $("bringNote").textContent = "Pairing code " + await pairCode(sh, pairId) +
+          ". Confirm your other device shows the same code, then approve there.";
+      }
+      if (st && st.sealed) { sealed = st.sealed; otherPub = st.pub; }
+    }
+    if (!sealed) return log("pairing expired. Tap Bring my account again.");
+    const shared = await ecdhShared(kp.privateKey, otherPub);
+    const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-pair-v1");
+    const data = JSON.parse(A.dec.decode(await A.open(key, sealed, "pair:" + pairId)));
+    save(data.rec);
+    localStorage.removeItem("hs-session");
+    setSession(await ensureDeviceSigner({ custodyPriv: A.unhex(data.keys.custodyPriv),
+      signerSeed: null, entropy: data.keys.entropy ? A.unhex(data.keys.entropy) : null,
+      custody: data.rec.custody, signerPub: null, fid: data.rec.fid }), "pairing");
+    log("account brought here as FID " + data.rec.fid);
+    showPanel("stepPairDone");
+    if (sdkReq) handleSdkReq();
+  } catch (e) { log("bring account failed: " + e.message); }
+};
+let pendingPairApprove = null;
+async function approvePairing(token) {
+  const pairId = await pairIdFor(token);
+  const kp = await ecdhKeyPair();
+  await relay("/api/pair-request", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pairId, role: "desktop",
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+  let otherPub = null;
+  for (let i = 0; i < 150 && !otherPub; i++) {
+    const st = await relay("/api/pair/" + pairId).catch(() => null);
+    if (st && st.pub) otherPub = st.pub;
+    else await sleep(2000);
+  }
+  if (!otherPub) return log("pairing expired. Show the QR again on the other device.");
+  const shared = await ecdhShared(kp.privateKey, otherPub);
+  const code = await pairCode(shared, pairId);
+  if (!session || !session.fid) {
+    pendingPairApprove = token;
+    $("approvePair").style.display = "block";
+    return log("Unlock your account here, then tap Approve pairing. Code " + code + " must match the other device.");
+  }
+  if (!(await askConfirm("Send FID " + session.fid + " to your other device?\n\nConfirm it shows code " + code + ".")))
+    return log("pairing denied");
+  if (!(await requireCustody())) return;
+  const rec = load();
+  const plain = A.enc.encode(JSON.stringify({
+    rec: { ...rec, fid: session.fid },
+    keys: { custodyPriv: A.hex(session.custodyPriv),
+            entropy: session.entropy ? A.hex(session.entropy) : null } }));
+  const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-pair-v1");
+  const sealed = await A.seal(key, plain, "pair:" + pairId);
+  await relay("/api/pair-seal", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pairId, sealed,
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+  $("approvePair").style.display = "none";
+  log("account sent. Finish on your other device: create a passkey there.");
+}
+$("approvePair").onclick = () => { if (pendingPairApprove) approvePairing(pendingPairApprove); };
 $("showQr").onclick = async () => {
   const rec = load(); if (!rec || !session) return;
   const token = A.b64(A.rand(24));
