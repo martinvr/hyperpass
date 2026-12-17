@@ -140,7 +140,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1500";
+const APP_VERSION = "v2026.12.16-1510";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -291,6 +291,36 @@ function sdkGranted(app, scope) {
     return grants[sdkGrantKey(app, scope)] > Date.now();
   } catch (e) { return false; }
 }
+function callerOrigin() {
+  try { return new URL(document.referrer).origin; } catch (e) { return "unknown"; }
+}
+function appSignerMeta(signer) {
+  return signer ? { pub: signer.pub, scopes: signer.scopes, exp: signer.exp } : null;
+}
+// Signer vault: resolve the scoped app signer for this app+origin from
+// Hyperpass-origin storage. The seed never leaves this origin. Returns
+// null when no grant, no live scoped signer, or signer revoked, so the
+// caller escalates to consent instead of signing with the device signer.
+async function vaultSigner(app, scope) {
+  if (!sdkGranted(app, scope)) return null;
+  const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
+  let found = null;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(prefix)) continue;
+      const v = JSON.parse(localStorage.getItem(k) || "null");
+      if (v && v.seed && v.exp > Date.now() && (v.scopes || []).includes(scope)) found = v;
+    }
+  } catch (e) {}
+  if (!found) return null;
+  try {
+    const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
+    if (!live.some(x => x.key === found.pub &&
+        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return null;
+  } catch (e) { return null; }
+  return { seed: A.unhex(found.seed), pub: A.unhex(found.pub) };
+}
 async function sdkApprove(app, scope, message) {
   if (sdkGranted(app, scope)) return true;
   if (SDK_IFRAME) { sdkReply(null, "consent-required"); throw new Error("consent-required"); }
@@ -402,7 +432,7 @@ async function handleSdkReqInner() {
       "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
       "link.unfollow": 6, "profile.update": 11 };
     const typeScopes = [...new Set(scopes.map(x => TYPE[x]).filter(Boolean))];
-    const cacheKey = "hp-app-signer:" + session.custody + ":" + app + ":" + typeScopes.join(",");
+    const cacheKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + typeScopes.join(",");
     let cachedSigner = null;
     try { cachedSigner = JSON.parse(localStorage.getItem(cacheKey) || "null"); } catch (e) {}
     let cachedLive = false;
@@ -453,14 +483,14 @@ async function handleSdkReqInner() {
     let appSigner = null;
     if (chosen.length) {
       const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
-      const chosenKey = "hp-app-signer:" + session.custody + ":" + app + ":" + chosenTypes.join(",");
+      const chosenKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + chosenTypes.join(",");
       // A live cached signer for exactly the chosen scopes needs no
       // passkey. Custody is only for issuing a new signer.
       if (cachedLive && chosenKey === cacheKey) {
         log("reusing app signer for " + app);
         return sdkReply({ fid: session.fid, custody: session.custody,
           displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
-          verified: !!profile.twitter, appSigner: cachedSigner });
+          verified: !!profile.twitter, app, appSigner: appSignerMeta(cachedSigner) });
       }
       if (!(await requireCustody())) {
         log("choose an account above to continue connecting " + app);
@@ -487,7 +517,7 @@ async function handleSdkReqInner() {
     }
     return sdkReply({ fid: session.fid, custody: session.custody,
       displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
-      verified: !!profile.twitter, appSigner });
+      verified: !!profile.twitter, app, appSigner: appSignerMeta(appSigner) });
   }
   if (sdkReq.type === "cast.publish") {
     const text = String(sdkReq.text || "").slice(0, 320);
@@ -499,6 +529,20 @@ async function handleSdkReqInner() {
       ...(sdkReq.quoteFid && sdkReq.quoteHash
         ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}),
     };
+    if (sdkGranted(app, "cast.publish")) {
+      const vault = await vaultSigner(app, "cast.publish");
+      if (!vault) return sdkReply(null, "consent-required");
+      const built = await H.buildCast({ signerSeed: vault.seed, signerPub: vault.pub,
+        fid: BigInt(session.fid), text,
+        ...(sdkReq.parentFid && sdkReq.parentHash
+          ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
+        ...(sdkReq.parentUrl ? { parentUrl: sdkReq.parentUrl } : {}),
+        ...(sdkReq.embedUrl ? { embedUrl: sdkReq.embedUrl } : {}),
+        ...(sdkReq.quoteFid ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}) });
+      const r = await submit(built.message);
+      return sdkReply({ hash: r.hash || A.hex(built.hash), text, fid: session.fid });
+    }
+    if (SDK_IFRAME) return sdkReply(null, "consent-required");
     $("castText").value = text;
     showPanel("stepCast");
     if (SDK_IFRAME && !sdkGranted(app, "cast.publish")) {
@@ -548,12 +592,11 @@ async function handleSdkReqInner() {
       [10,"banner",sdkReq.banner]]
       .filter(f => typeof f[2] === "string" && f[2].length);
     if (!fields.length) return sdkReply(null, "no profile fields");
-    if (!(await sdkApprove(app, "profile.update", app + " wants to update your profile as FID " + session.fid + ".\n\n" +
-        fields.map(f => f[1] + ": " + f[2]).join("\n"))))
-      return sdkReply(null, "user rejected");
+    const vault = await vaultSigner(app, "profile.update");
+    if (!vault) return sdkReply(null, "consent-required");
     for (const [type,,value] of fields) {
-      await submit((await H.buildUserData({ signerSeed: session.signerSeed,
-        signerPub: session.signerPub, fid: BigInt(session.fid),
+      await submit((await H.buildUserData({ signerSeed: vault.seed,
+        signerPub: vault.pub, fid: BigInt(session.fid),
         userDataType: type, value: String(value).slice(0, 256) })).message);
       await sleep(1100);
     }
@@ -564,10 +607,10 @@ async function handleSdkReqInner() {
       sdkReq.type === "reaction.remove") {
     const verb = sdkReq.type === "reaction.like" ? "like"
       : sdkReq.type === "cast.recast" ? "recast" : "remove your reaction from";
-    if (!(await sdkApprove(app, sdkReq.type, app + " wants you to " + verb + " a cast as FID " + session.fid + ".")))
-      return sdkReply(null, "user rejected");
+    const vault = await vaultSigner(app, sdkReq.type);
+    if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildReaction({
-      signerSeed: session.signerSeed, signerPub: session.signerPub,
+      signerSeed: vault.seed, signerPub: vault.pub,
       fid: BigInt(session.fid),
       reactionType: sdkReq.type === "cast.recast" ? 2 : 1,
       targetFid: BigInt(sdkReq.targetFid), targetHash: sdkReq.targetHash,
@@ -575,19 +618,18 @@ async function handleSdkReqInner() {
   }
   if (sdkReq.type === "link.follow" || sdkReq.type === "link.unfollow") {
     const verb = sdkReq.type === "link.follow" ? "follow" : "unfollow";
-    if (!(await sdkApprove(app, sdkReq.type, app + " wants you to " + verb + " FID " + sdkReq.targetFid +
-        " as FID " + session.fid + ".")))
-      return sdkReply(null, "user rejected");
+    const vault = await vaultSigner(app, sdkReq.type);
+    if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildLink({
-      signerSeed: session.signerSeed, signerPub: session.signerPub,
+      signerSeed: vault.seed, signerPub: vault.pub,
       fid: BigInt(session.fid), targetFid: BigInt(sdkReq.targetFid),
       remove: sdkReq.type === "link.unfollow" })));
   }
   if (sdkReq.type === "cast.remove") {
-    if (!(await sdkApprove(app, "cast.remove", app + " wants you to delete a cast as FID " + session.fid + ".")))
-      return sdkReply(null, "user rejected");
+    const vault = await vaultSigner(app, "cast.remove");
+    if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildCastRemove({
-      signerSeed: session.signerSeed, signerPub: session.signerPub,
+      signerSeed: vault.seed, signerPub: vault.pub,
       fid: BigInt(session.fid), targetHash: sdkReq.targetHash })));
   }
   return sdkReply(null, "unknown request type");
