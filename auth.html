@@ -36,7 +36,10 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 and unlock there, or use your recovery code below.</p>
 <div id="stranded" style="display:none;background:var(--hp-surface,#141a30);border:2px solid var(--hp-border,#2a3460);border-radius:10px;padding:14px;margin:12px 0">
 <p><b>Passkey not found here?</b><br>Your account is not gone. In-app browsers (Discord, X) often cannot see passkeys that exist on this phone. Do not create a new account unless you want a second FID.</p>
+<p><b>Same phone?</b> Easiest: open the app in Safari or Chrome, where your passkey works, and connect there.</p>
+<button id="copyAppLink" class="secondary">Copy app link to open in browser</button>
 <button id="bringAccount">Bring my account from another device</button>
+<button id="copyPairLink" class="secondary" style="display:none">Copy pairing link</button>
 <div id="bringQr" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center"></div>
 <p id="bringNote"></p>
 <a href="/auth.html" target="_blank" style="color:#ffd23f">Open Hyperpass in your browser instead</a>
@@ -149,7 +152,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.17-0910";
+const APP_VERSION = "v2026.12.17-0920";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1528,6 +1531,12 @@ async function pairIdFor(token) {
   return A.hex(new Uint8Array(await crypto.subtle.digest(
     "SHA-256", A.enc.encode(token)))).slice(0, 32);
 }
+$("copyAppLink").onclick = async () => {
+  const url = document.referrer || location.origin;
+  try { await navigator.clipboard.writeText(url);
+    $("copyAppLink").textContent = "Copied. Paste it in Safari or Chrome"; }
+  catch (e) { $("copyAppLink").textContent = url; }
+};
 $("bringAccount").onclick = async () => {
   try {
     const token = A.b64(A.rand(24));
@@ -1541,7 +1550,16 @@ $("bringAccount").onclick = async () => {
     const qr = qrcode(0, "M"); qr.addData(url); qr.make();
     $("bringQr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
     $("bringQr").style.display = "block";
-    $("bringNote").textContent = "On a device where you are signed in, scan this QR or open: " + url + " Expires in 5 minutes.";
+    $("bringNote").textContent = "Stay on this page. On a device or browser where you are signed in, scan this QR or open the pairing link, approve there, then come back here. This page finishes connecting by itself. Expires in 5 minutes.";
+    const cp = $("copyPairLink"); cp.style.display = "block";
+    cp.onclick = async () => {
+      try { await navigator.clipboard.writeText(url); cp.textContent = "Pairing link copied"; }
+      catch (e) { cp.textContent = url; }
+    };
+    if (navigator.share) {
+      cp.textContent = "Share pairing link";
+      cp.onclick = () => navigator.share({ title: "Hyperpass pairing", url }).catch(() => {});
+    }
     let sealed = null, otherPub = null, shown = false;
     for (let i = 0; i < 150 && !sealed; i++) {
       await sleep(2000);
@@ -1605,7 +1623,7 @@ async function approvePairing(token) {
     body: JSON.stringify({ id: pairId, sealed,
       pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
   $("approvePair").style.display = "none";
-  log("account sent. Finish on your other device: create a passkey there.");
+  log("Approved. Now go back to the app page on your other device or in-app browser. It finishes connecting there by itself. Nothing else to do here.");
 }
 $("approvePair").onclick = () => { if (pendingPairApprove) approvePairing(pendingPairApprove); };
 $("showQr").onclick = async () => {
