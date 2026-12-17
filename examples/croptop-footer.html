@@ -72,7 +72,9 @@
     post = document.createElement("button");
     post.style.cssText = "margin-top:8px;padding:10px 16px;cursor:pointer;background:#111;color:#fff;border:0;border-radius:6px;font:inherit";
     const refresh = document.createElement("button");
-    refresh.textContent = "Refresh";
+    refresh.textContent = "\u21bb Refresh";
+    refresh.title = "Refresh comments";
+    refresh.setAttribute("aria-label", "Refresh comments");
     refresh.style.cssText = "margin-top:8px;margin-left:8px;padding:10px 16px;cursor:pointer;background:transparent;color:#111;border:1px solid #bbb;border-radius:6px;font:inherit";
     refresh.onclick = async () => { refresh.disabled = true; await load(); refresh.disabled = false; };
     post.onclick = async () => {
