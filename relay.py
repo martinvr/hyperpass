@@ -97,7 +97,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; "
             "worker-src blob:; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: https:; connect-src 'self'; frame-ancestors *; "
+            "img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors *; "
             "base-uri 'none'; form-action 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -155,42 +155,6 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(200, {"signers": [
                     {"key": s.key.hex(), "scopes": list(s.scopes),
                      "expiresAt": s.expires_at} for s in r.signers]})
-            if u.path == "/api/cast":
-                fid = int(q["fid"][0]); h = bytes.fromhex(q["hash"][0].replace("0x", ""))
-                try:
-                    c = stub.GetCast(mp.CastId(fid=fid, hash=h), timeout=15)
-                    return self.send_json(200, {"fid": str(c.data.fid),
-                        "text": c.data.cast_add_body.text, "hash": c.hash.hex()})
-                except grpc.RpcError as e:
-                    if e.code() == grpc.StatusCode.NOT_FOUND:
-                        return self.send_json(404, {"error": "cast not found yet"})
-                    raise
-            if u.path == "/api/casts":
-                req = rr.CastsByParentRequest(page_size=50, reverse=True)
-                if q.get("parentUrl"):
-                    req.parent_url = q["parentUrl"][0]
-                elif q.get("parentFid") and q.get("parentHash"):
-                    req.parent_cast_id.fid = int(q["parentFid"][0])
-                    req.parent_cast_id.hash = bytes.fromhex(q["parentHash"][0].replace("0x", ""))
-                else:
-                    return self.send_json(400, {"error": "parentUrl or parentFid+parentHash required"})
-                r = stub.GetCastsByParent(req, timeout=15)
-                casts = []
-                for m in r.messages:
-                    b = m.data.cast_add_body
-                    casts.append({"fid": str(m.data.fid), "hash": m.hash.hex(),
-                        "text": b.text, "timestamp": m.data.timestamp,
-                        "parentFid": str(b.parent_cast_id.fid) if b.HasField("parent_cast_id") else None,
-                        "parentHash": b.parent_cast_id.hash.hex() if b.HasField("parent_cast_id") else None,
-                        "parentUrl": b.parent_url or None})
-                return self.send_json(200, {"casts": casts})
-            if u.path == "/api/profile":
-                fid = int(q["fid"][0])
-                r = stub.GetUserDataByFid(rr.FidRequest(fid=fid), timeout=15)
-                names = {1: "pfp", 2: "display", 3: "bio", 4: "url", 5: "username", 8: "twitter"}
-                return self.send_json(200, {"fid": str(fid), "profile": {
-                    names.get(m.data.user_data_body.type, str(m.data.user_data_body.type)):
-                    m.data.user_data_body.value for m in r.messages}})
             if u.path.startswith("/api/pair/"):
                 pid = u.path[len("/api/pair/"):]
                 import time as _t
