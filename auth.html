@@ -135,7 +135,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1310";
+const APP_VERSION = "v2026.12.16-1315";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -233,6 +233,33 @@ function readSdkReq() {
   }
 }
 const SDK_IFRAME = window.parent !== window;
+const NODE = (sdkReq && /^https:\/\//.test(sdkReq.node || ""))
+  ? sdkReq.node.replace(/\/$/, "") : "https://hypersnap.castrater.xyz";
+async function nodeProfile(fid) {
+  const r = await fetch(NODE + "/v1/userDataByFid?fid=" + encodeURIComponent(fid));
+  if (!r.ok) throw new Error("node profile read failed " + r.status);
+  const j = await r.json();
+  const names = { USER_DATA_TYPE_PFP: "pfp", USER_DATA_TYPE_DISPLAY: "display",
+    USER_DATA_TYPE_BIO: "bio", USER_DATA_TYPE_URL: "url",
+    USER_DATA_TYPE_USERNAME: "username", USER_DATA_TYPE_LOCATION: "location",
+    USER_DATA_TYPE_TWITTER: "twitter", USER_DATA_TYPE_GITHUB: "github",
+    USER_DATA_TYPE_BANNER: "banner" };
+  const profile = {};
+  for (const m of j.messages || []) {
+    const b = m.data && m.data.userDataBody;
+    if (b) profile[names[b.type] || b.type] = b.value;
+  }
+  return { fid: String(fid), profile };
+}
+async function nodeCast(fid, hash) {
+  const h = String(hash).startsWith("0x") ? hash : "0x" + hash;
+  const r = await fetch(NODE + "/v1/castById?fid=" + encodeURIComponent(fid) +
+    "&hash=" + encodeURIComponent(h));
+  if (!r.ok) throw new Error("cast not found yet");
+  const m = await r.json();
+  return { fid: String(m.data.fid), text: m.data.castAddBody.text,
+    hash: String(m.hash).replace(/^0x/, "") };
+}
 function sdkReply(result, error) {
   const target = SDK_IFRAME ? window.parent : window.opener;
   if (target) target.postMessage(
@@ -400,7 +427,7 @@ async function handleSdkReqInner() {
       localStorage.setItem("hp-grants", JSON.stringify(grants));
     } catch (e) {}
     let profile = {};
-    try { profile = (await relay("/api/profile?fid=" + session.fid)).profile || {}; } catch (e) {}
+    try { profile = (await nodeProfile(session.fid)).profile || {}; } catch (e) {}
     let appSigner = null;
     if (chosen.length) {
       const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
@@ -490,7 +517,7 @@ async function handleSdkReqInner() {
   };
   if (sdkReq.type === "profile.read") {
     const fid = Number(sdkReq.fid || session.fid);
-    const profile = (await relay("/api/profile?fid=" + fid)).profile || {};
+    const profile = (await nodeProfile(fid)).profile || {};
     return sdkReply({ fid, profile });
   }
   if (sdkReq.type === "profile.update") {
@@ -508,7 +535,7 @@ async function handleSdkReqInner() {
         userDataType: type, value: String(value).slice(0, 256) })).message);
       await sleep(1100);
     }
-    const profile = (await relay("/api/profile?fid=" + session.fid)).profile || {};
+    const profile = (await nodeProfile(session.fid)).profile || {};
     return sdkReply({ fid: session.fid, profile });
   }
   if (sdkReq.type === "reaction.like" || sdkReq.type === "cast.recast" ||
@@ -595,7 +622,7 @@ function showStep() {
 async function refreshProfile() {
   if (!session || !session.fid) return;
   try {
-    const r = await relay("/api/profile?fid=" + session.fid);
+    const r = await nodeProfile(session.fid);
     profileDone = !!(r.profile && r.profile.display);
     const xs = $("xStatus");
     if (xs) xs.textContent = r.profile && r.profile.twitter
@@ -1038,7 +1065,7 @@ $("cast").onclick = async () => {
     for (let i = 0; i < 60; i++) {
       await sleep(1000);
       try {
-        const got = await relay("/api/cast?fid=" + session.fid + "&hash=" + r.hash);
+        const got = await nodeCast(session.fid, r.hash);
         log('read-back ok: FID ' + got.fid + ' "' + got.text + '"');
         $("castText").value = ""; pendingCast = null;
         if (sdkReq) sdkReply({ hash: r.hash, text: got.text, fid: got.fid });
@@ -1068,7 +1095,7 @@ $("profile").onclick = async () => {
     }
     for (let i = 0; i < 30; i++) {
       await sleep(1000);
-      const r = await relay("/api/profile?fid=" + session.fid).catch(() => null);
+      const r = await nodeProfile(session.fid).catch(() => null);
       if (r && fields.every(f => Object.values(r.profile).includes(f[1]))) {
         log("profile read-back ok: " + JSON.stringify(r.profile));
         profileDone = true; showStep();
