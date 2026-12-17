@@ -127,6 +127,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <p id="confirmText" style="white-space:pre-wrap"></p>
 <div id="confirmScopes"></div>
 <button id="confirmYes">Yes, do it</button>
+<button id="confirmSwitch" class="secondary" style="display:none">Switch account</button>
 <button id="confirmNo" class="secondary">Cancel</button>
 </div>
 <details><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Details log</summary>
@@ -138,7 +139,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1325";
+const APP_VERSION = "v2026.12.16-1335";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -281,7 +282,7 @@ function sdkReply(result, error) {
 function sdkGrantKey(app, scope) {
   let origin = "unknown";
   try { origin = new URL(document.referrer).origin; } catch (e) {}
-  return origin + "|" + app + "|" + scope;
+  return origin + "|" + app + "|" + scope + "|" + (session ? session.custody : "none");
 }
 function sdkGranted(app, scope) {
   try {
@@ -352,7 +353,8 @@ function askScopeConsent(app, scopes, labels) {
       }
       dur.appendChild(row); box.appendChild(dur);
     }
-    const yes = $("confirmYes"), no = $("confirmNo");
+    const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
+    sw.style.display = ""; sw.textContent = "Not FID " + session.fid + "? Switch account";
     const sync = () => {
       const n = checks.filter(c => c.cb.checked).length;
       yes.textContent = !scopes.length ? "Sign in"
@@ -367,11 +369,12 @@ function askScopeConsent(app, scopes, labels) {
     const done = value => {
       sdkStage = null;
       $("confirmBox").style.display = "none";
-      box.innerHTML = ""; yes.textContent = "Yes, do it";
+      box.innerHTML = ""; yes.textContent = "Yes, do it"; sw.style.display = "none";
       resolve(value);
     };
     yes.onclick = () => done({ scopes: checks.filter(c => c.cb.checked).map(c => c.scope), days: chosenDays });
     no.onclick = () => done(null);
+    sw.onclick = () => done("switch");
   });
 }
 async function handleSdkReq() {
@@ -398,7 +401,7 @@ async function handleSdkReqInner() {
       "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
       "link.unfollow": 6, "profile.update": 11 };
     const typeScopes = [...new Set(scopes.map(x => TYPE[x]).filter(Boolean))];
-    const cacheKey = "hp-app-signer:" + app + ":" + typeScopes.join(",");
+    const cacheKey = "hp-app-signer:" + session.custody + ":" + app + ":" + typeScopes.join(",");
     let cachedSigner = null;
     try { cachedSigner = JSON.parse(localStorage.getItem(cacheKey) || "null"); } catch (e) {}
     let cachedLive = false;
@@ -419,12 +422,14 @@ async function handleSdkReqInner() {
     // cached grants on another device.
     let chosen = scopes;
     let chosenDays = 30;
-    const needsConsent = !sdkGranted(app, "identity.read") ||
+    const needsConsent = sdkReq.prompt === "select_account" ||
+      !sdkGranted(app, "identity.read") ||
       scopes.some(scope => !sdkGranted(app, scope)) ||
       (scopes.length > 0 && !cachedLive);
     if (needsConsent) {
       if (SDK_IFRAME) return sdkReply(null, "consent-required");
       const consent = await askScopeConsent(app, scopes, LABEL);
+      if (consent === "switch") { switchAccount(); return; }
       if (consent === null) return sdkReply(null, "user rejected");
       chosen = consent.scopes; chosenDays = consent.days;
     }
@@ -441,7 +446,7 @@ async function handleSdkReqInner() {
     let appSigner = null;
     if (chosen.length) {
       const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
-      const chosenKey = "hp-app-signer:" + app + ":" + chosenTypes.join(",");
+      const chosenKey = "hp-app-signer:" + session.custody + ":" + app + ":" + chosenTypes.join(",");
       // A live cached signer for exactly the chosen scopes needs no
       // passkey. Custody is only for issuing a new signer.
       if (cachedLive && chosenKey === cacheKey) {

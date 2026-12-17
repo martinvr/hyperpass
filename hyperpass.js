@@ -220,13 +220,16 @@
       const main = document.createElement("button");
       const settings = document.createElement("button");
       settings.textContent = "Settings";
+      const switchBtn = document.createElement("button");
+      switchBtn.textContent = "Switch";
       const style = "padding:8px 12px;border:1px solid var(--hyperpass-border,#ddd);" +
         "background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#111);" +
         "border-radius:var(--hyperpass-radius,6px);font:14px system-ui;cursor:pointer";
-      main.style.cssText = style; settings.style.cssText = style;
+      main.style.cssText = style; settings.style.cssText = style; switchBtn.style.cssText = style;
       const render = sess => {
         main.textContent = sess ? "Disconnect" : "Connect";
         settings.style.display = sess ? "" : "none";
+        switchBtn.style.display = sess ? "" : "none";
       };
       render(window.Hyperpass.session());
       window.Hyperpass.onChange(render);
@@ -238,7 +241,13 @@
         main.disabled = false; render(window.Hyperpass.session());
       };
       settings.onclick = () => window.Hyperpass.account({ sections: opts.sections });
-      wrap.append(main, settings);
+      switchBtn.onclick = async () => {
+        switchBtn.disabled = true;
+        try { await window.Hyperpass.connect({ app: opts.app,
+          scopes: opts.scopes || [], prompt: "select_account" }); } catch (e) {}
+        switchBtn.disabled = false; render(window.Hyperpass.session());
+      };
+      wrap.append(main, switchBtn, settings);
       host.appendChild(wrap);
       return wrap;
     },
@@ -253,7 +262,8 @@
     async connect(opts) {
       const identity = await request({ type: "identity.read",
         app: (opts && opts.app) || location.hostname,
-        scopes: (opts && opts.scopes) || [] });
+        scopes: (opts && opts.scopes) || [],
+        prompt: (opts && opts.prompt) || null });
       try { localStorage.setItem(SESSION_KEY,
         JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
       emitChange();
