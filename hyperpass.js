@@ -227,7 +227,8 @@
         "border-radius:var(--hyperpass-radius,6px);font:14px system-ui;cursor:pointer";
       main.style.cssText = style; settings.style.cssText = style; switchBtn.style.cssText = style;
       const render = sess => {
-        main.textContent = sess ? "Disconnect" : "Connect";
+        main.textContent = "Connect";
+        main.style.display = sess ? "none" : "";
         settings.style.display = sess ? "" : "none";
         switchBtn.style.display = sess ? "" : "none";
       };

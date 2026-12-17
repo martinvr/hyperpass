@@ -13,6 +13,7 @@ function json(status, value) {
       "cache-control": "no-store",
       "access-control-allow-origin": "*",
       "access-control-allow-headers": "Content-Type",
+      "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
     },
   });
 }
@@ -165,7 +166,12 @@ export default {
     const url = new URL(request.url);
     const hypersnap = new Hypersnap(env);
     try {
-      if (request.method === "OPTIONS") return json(204, {});
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "Content-Type",
+        "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
+        "access-control-max-age": "86400",
+      } });
       if (url.pathname === "/api/registration-info") {
         return json(200, await hypersnap.registrationInfo());
       }
