@@ -203,7 +203,7 @@
         const mark = () => {
           const m = document.createElement("img");
           m.alt = ""; m.setAttribute("aria-hidden", "true");
-          m.src = ORIGIN + "/logo.jpg";
+          m.src = origin + "/logo.jpg";
           m.style.cssText = "width:24px;height:24px;border-radius:6px;object-fit:cover;flex:none";
           return m;
         };
