@@ -381,7 +381,9 @@ Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID wi
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
 6. Act: await Hyperpass.request({ type: "cast.publish", app: "my-app-name", text: "..." }). Also reaction.like, link.follow, profile.update, identity.read.
 7. Read publicly straight from a Hypersnap node, no auth: Hyperpass.casts({ parentUrl }) or Hyperpass.casts({ parentFid, parentHash }), and Hyperpass.request({ type: "profile.read", fid }). Presentation, refresh, and polling are the app's job, not the SDK's.
-8. Theme the button with CSS variables on a parent: --hyperpass-surface, --hyperpass-fg, --hyperpass-border, --hyperpass-radius, --hyperpass-font.
+8. The sign-in mark is inline SVG, dark tile by default. Pass
+mark: "light" for the transparent inverse mark on light surfaces, or
+mark: "auto" to follow prefers-color-scheme. Theme the button with CSS variables on a parent: --hyperpass-surface, --hyperpass-fg, --hyperpass-border, --hyperpass-radius, --hyperpass-font.
 
 Docs and live demo: https://hyperpass.castrater.xyz/sdk-demo.html
 Source, MIT, self-hostable: https://github.com/i001962/hyperpass
