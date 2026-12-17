@@ -152,7 +152,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.17-0930";
+const APP_VERSION = "v2026.12.17-0940";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -786,8 +786,10 @@ async function prfOutput(credentialId) {
     challenge: A.rand(32), rpId: location.hostname,
     userVerification: "required", timeout: 120000,
     extensions: { prf: { eval: { first: PRF_SALT } } } } };
+  opts.publicKey.hints = ["hybrid", "client-device"];
   if (credentialId) opts.publicKey.allowCredentials =
-    [{ type: "public-key", id: A.unb64(credentialId) }];
+    [{ type: "public-key", id: A.unb64(credentialId),
+       transports: ["internal", "hybrid", "usb", "ble", "nfc"] }];
   const cred = await navigator.credentials.get(opts);
   const ext = cred.getClientExtensionResults();
   const out = ext && ext.prf && ext.prf.results && ext.prf.results.first;
@@ -1713,6 +1715,14 @@ try {
   }
 } catch (e) {}
   if (/iPhone|iPad/.test(navigator.userAgent)) $("iosHint").style.display = "block";
+const IN_APP_BROWSER = /Discord|Twitter|Instagram|Telegram|Farcaster|Warpcast|FBAN|FBAV|; wv\)/.test(navigator.userAgent) ||
+  (/iPhone|iPad/.test(navigator.userAgent) && !/Safari/.test(navigator.userAgent));
+if (IN_APP_BROWSER && !load()) {
+  $("stranded").style.display = "block";
+  if (sdkReq && sdkReq.app) $("copyAppLink").textContent =
+    "Copy " + sdkReq.app + " link to open in browser";
+  log("in-app browser detected: passkeys may not be visible here");
+}
 try {
   if (location.hash.startsWith("#import=")) {
     const raw = location.hash.slice(8).replace(/-/g, "+").replace(/_/g, "/");
