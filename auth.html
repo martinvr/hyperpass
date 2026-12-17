@@ -138,7 +138,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.16-1320";
+const APP_VERSION = "v2026.12.16-1325";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -810,7 +810,7 @@ $("create").onclick = async () => {
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
       rp: { name: "Hypersnap Auth (prototype)" },
-      user: { id: A.rand(16), name: "hypersnap-user", displayName: "Hypersnap user" },
+      user: { id: A.rand(16), name: "hyperpass-new-account", displayName: "Hyperpass new account" },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       timeout: 120000,
@@ -1082,6 +1082,9 @@ $("register").onclick = async () => {
     }
     log(active ? "signer active on FID " + fid : "signer not visible yet; check again shortly");
     setSession(session, "registration");
+    if (await askConfirm("Create a passkey labeled fid-" + fid + " now?\n\nYour first passkey was made before the FID existed, so it has a generic label. This one shows the FID in your passkey picker.")) {
+      await $("reseal").onclick();
+    }
   } catch (e) {
     log("register failed: " + e.message);
     $("register").disabled = !(session && !session.fid);
