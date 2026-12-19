@@ -1,0 +1,108 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { enroll, restore } = require('./wallet.js');
+
+function vault(t) {
+  const credential = { rawId: crypto.getRandomValues(new Uint8Array(32)) };
+  let secret = crypto.getRandomValues(new Uint8Array(32));
+  credential.getClientExtensionResults = () => ({ prf: { results: { first: secret } } });
+  const credentials = {
+    create: async ({ publicKey }) => {
+      assert.equal(publicKey.authenticatorSelection.userVerification, 'required');
+      assert.equal(publicKey.authenticatorSelection.residentKey, 'required');
+      return credential;
+    },
+    get: async ({ publicKey }) => {
+      assert.equal(publicKey.userVerification, 'required');
+      return credential;
+    },
+  };
+  Object.defineProperty(navigator, 'credentials', { value: credentials, configurable: true });
+  t.after(() => delete navigator.credentials);
+  const records = new Map();
+  let active;
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (url.startsWith('/api/signers')) return Response.json({ signers: active ? [active] : [] });
+    if (opts.body) {
+      assert.equal(opts.method, 'PUT');
+      const { recJson, sig } = JSON.parse(opts.body);
+      const record = JSON.parse(recJson);
+      const key = await crypto.subtle.importKey('raw', Buffer.from(record.signerPub, 'hex'), 'Ed25519', false, ['verify']);
+      const digest = Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(recJson))).toString('hex');
+      const message = 'hyperpass-bundle-v1 cid=' + record.credentialId + ' sha256=' + digest;
+      assert.ok(await crypto.subtle.verify('Ed25519', key, Buffer.from(sig, 'hex'), Buffer.from(message)));
+      records.set(url, record);
+      active = { key: record.signerPub, scopes: [1], expiresAt: Math.floor(Date.now() / 1000) + 600 };
+      return Response.json({ stored: record.credentialId });
+    }
+    return records.has(url) ? Response.json(records.get(url)) : new Response(null, { status: 404 });
+  });
+  return { records, setSecret: value => { secret = value; }, state: change => { active = { ...active, ...change }; } };
+}
+
+test('encrypted backup restores the same signing capability without exporting it', async t => {
+  const { records } = vault(t);
+  const first = await enroll(230238);
+  const backup = [...records.values()][0];
+  assert.deepEqual(Object.keys(backup).sort(), ['credentialId','fid','kind','prfSealed','signerPub']);
+  assert.deepEqual(Object.keys(backup.prfSealed).sort(), ['data','iv']);
+  const next = await restore();
+  assert.equal(first.publicKey, next.publicKey);
+  const message = crypto.getRandomValues(new Uint8Array(32));
+  for (const signer of [first, next]) {
+    assert.equal(signer.privateKey.extractable, false);
+    await assert.rejects(crypto.subtle.exportKey('pkcs8', signer.privateKey));
+  }
+  assert.deepEqual(await crypto.subtle.sign('Ed25519', first.privateKey, message),
+    await crypto.subtle.sign('Ed25519', next.privateKey, message));
+});
+
+test('wrong account, changed metadata, corrupt ciphertext and missing credential fail closed', async t => {
+  const { records, setSecret } = vault(t);
+  await enroll(42);
+  await assert.rejects(restore(43), /another account/);
+  const backup = [...records.values()][0];
+  backup.fid = 43;
+  await assert.rejects(restore());
+  backup.fid = 42;
+  backup.prfSealed.data = 'AAAA';
+  await assert.rejects(restore());
+  setSecret(new Uint8Array(32));
+  await assert.rejects(restore(), /No backup/);
+});
+
+test('refuses revoked, expired and broader signers', async t => {
+  const { state } = vault(t);
+  const key = await enroll(42);
+  state({ expiresAt: 1 });
+  await assert.rejects(restore(), /inactive/);
+  state({ expiresAt: Date.now(), scopes: [1, 11] });
+  await assert.rejects(restore(), /unexpected/);
+  state({ scopes: [1], key: key.publicKey });
+  await assert.rejects(restore(), /inactive/);
+});
+
+test('does not upload or fall back to a password if PRF is unavailable', async t => {
+  const { setSecret, records } = vault(t);
+  setSecret(undefined);
+  await assert.rejects(enroll(42), /PRF support/);
+  assert.equal(records.size, 0);
+});
+
+test('the setup page changes its script URL whenever the wallet client changes', () => {
+  const { readFileSync } = require('node:fs');
+  const { createHash } = require('node:crypto');
+  const hash = createHash('sha256').update(readFileSync(require.resolve('./wallet.js'))).digest('hex');
+  const html = readFileSync(require.resolve('./wallet.html'), 'utf8');
+  assert.ok(html.includes('src="wallet.js?v=' + hash.slice(0, 12) + '"'));
+});
+
+test('only the exact pending key can resume setup without registration', async t => {
+  const { state } = vault(t);
+  const key = await enroll(42);
+  state({ key: 'other' });
+  await assert.rejects(restore(42), /inactive/);
+  await assert.rejects(restore(42, '0x' + 'a'.repeat(64)), /Choose the passkey/);
+  await assert.rejects(restore(43, key.publicKey), /another account/);
+  assert.equal((await restore(42, key.publicKey)).publicKey, key.publicKey);
+});

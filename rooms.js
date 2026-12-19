@@ -19,7 +19,13 @@ async function roomsProof(req, env) {
     if (!approve("Sign in to " + origin + " as FID " + fid + "?"))
       throw new Error("Login cancelled");
     const message = ["Vibeshift device session v1", origin, fid, publicKey, nonce].join("\n");
-    return { fid, publicKey, nonce, signature: A.hex(await A.signerSign(signer.seed, A.enc.encode(message))) };
+    const proof = { fid, publicKey, nonce, signature: A.hex(await A.signerSign(signer.seed, A.enc.encode(message))) };
+    if (env.loginCustody) {
+      if (A.custodyAddress(env.loginCustody) !== account.custody.toLowerCase())
+        throw new Error("Unlocked a different account");
+      proof.custodySignature = signStatement(A, env.loginCustody, message);
+    }
+    return proof;
   }
 
   const { box, signing } = req;
@@ -35,9 +41,13 @@ async function roomsProof(req, env) {
   const current = session();
   if (Number(current.fid) !== fid || !current.custodyPriv || A.custodyAddress(current.custodyPriv) !== custody)
     throw new Error("Unlocked a different account");
+  return { fid, custody, box, signing, signature: signStatement(A, current.custodyPriv, statement) };
+}
+
+function signStatement(A, privateKey, statement) {
   const prefix = "\x19Ethereum Signed Message:\n" + A.enc.encode(statement).length;
   const digest = A.keccak256(A.enc.encode(prefix + statement));
-  return { fid, custody, box, signing, signature: "0x" + A.hex(A.custodySign(current.custodyPriv, digest)) };
+  return "0x" + A.hex(A.custodySign(privateKey, digest));
 }
 
 if (typeof module !== "undefined") module.exports = roomsProof;

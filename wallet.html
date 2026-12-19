@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Wallet account · Passkeys</title>
+<style>
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif }
+body { margin: auto; padding: 2rem 1.25rem; max-width: 28rem }
+h1 { font-size: 1.45rem; line-height: 1.2 }
+button { font: inherit; padding: .8rem 1rem; width: 100%; margin-top: .6rem; border: 1px solid; border-radius: .6rem; cursor: pointer }
+#proceed { background: CanvasText; color: Canvas; font-weight: 600 }
+#origin { word-break: break-all; font-weight: 600 }
+</style>
+<script defer src="wallet.js?v=af8465363efe"></script>
+</head>
+<body>
+<main>
+<div id="origin"></div>
+<h1 id="title">Wallet account</h1>
+<p id="detail"></p>
+<p>The app can use the unlocked key to sign in and post as you. Your wallet and its funds stay separate. Only continue on a device you trust.</p>
+<p id="status" role="status"></p>
+<button id="proceed" disabled>Continue</button>
+<button id="cancel">Cancel</button>
+</main>
+</body></html>

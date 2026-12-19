@@ -18,7 +18,9 @@ test("login signs only the origin-bound session challenge", async () => {
   const nonce = A.hex(A.rand(24));
   const req = { type: "vibeshift.session", fid, publicKey, nonce, app: "rooms" };
   const host = { ...env, session, signer: async () => ({ seed, pub }) };
-  const result = await proof(req, host);
+  const result = await proof(req, { ...host, loginCustody: custodyPriv });
+  assert.match(result.custodySignature, /^0x[0-9a-f]{130}$/);
+  await assert.rejects(proof(req, { ...host, loginCustody: A.rand(32) }), /different account/);
   const key = crypto.createPublicKey({ format: "der", type: "spki",
     key: Buffer.from("302a300506032b6570032100" + A.hex(pub), "hex") });
   const message = ["Vibeshift device session v1", host.origin, fid, publicKey, nonce].join("\n");

@@ -17,7 +17,21 @@
   window.addEventListener("message", e => {
     if (e.origin !== origin) return;
     const d = e.data || {};
-    if (d.type !== "hyperpass-result" || !pending.has(d.id)) return;
+    const entry = pending.get(d.id);
+    if (!entry || entry.source !== e.source) return;
+    if (d.type === "rooms-challenge" && entry.challenge) {
+      const start = entry.challenge;
+      entry.challenge = null;
+      start(d.identity).then(nonce => {
+        if (pending.get(d.id) === entry) entry.source.postMessage({ type: "rooms-nonce", id: d.id, nonce }, origin);
+      }).catch(error => {
+        pending.delete(d.id);
+        entry.source.close();
+        entry.reject(error);
+      });
+      return;
+    }
+    if (d.type !== "hyperpass-result") return;
     const { resolve, reject } = pending.get(d.id);
     pending.delete(d.id);
     if (d.error) reject(new Error(d.error)); else resolve(d.result);
@@ -35,19 +49,36 @@
       { detail: { session: window.Hyperpass.session() } }));
   }
   function payloadFor(req, id) {
-    req = { ...req, node, appUrl: location.href, theme: req.theme || hostTheme() };
-    return btoa(JSON.stringify({ ...req, id }))
+    req = { ...req, node, appUrl: location.origin, theme: req.theme || hostTheme() };
+    // Keep the fragment ASCII even when a display name contains emoji.
+    const payload = JSON.stringify({ ...req, id }).replace(/[^\x00-\x7f]/g,
+      c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    return btoa(payload)
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
-  function popupRequest(req) {
+  function popupRequest(req, challenge) {
     return new Promise((resolve, reject) => {
       const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
-      pending.set(id, { resolve, reject });
+
       const popup = window.open(origin + "/auth.html#sdk=" + payloadFor(req, id),
-        "hyperpass", "width=480,height=760");
+        "_blank", "width=480,height=760");
+      const started = Date.now();
+      const complete = ok => {
+        if (!popup.closed) popup.postMessage({ type: "rooms-login-complete", id, ok }, origin);
+      };
+      pending.set(id, {
+        resolve: req.login ? result => resolve({ ...result, complete }) : resolve,
+        reject, source: popup, challenge
+      });
       if (!popup) { pending.delete(id); reject(new Error("popup blocked")); return; }
       const watch = setInterval(() => {
-        if (popup.closed && pending.has(id)) {
+        if (!pending.has(id)) return clearInterval(watch);
+        if (req.login && Date.now() - started > 600000) {
+          clearInterval(watch); pending.delete(id);
+          reject(new Error("Sign-in expired"));
+          return;
+        }
+        if (popup.closed) {
           clearInterval(watch); pending.delete(id);
           reject(new Error("cancelled"));
         }
@@ -58,11 +89,16 @@
     return new Promise((resolve, reject) => {
       const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
       const frame = document.createElement("iframe");
-      frame.style.display = "none";
+      const resume = req.type === "rooms.resume";
+      if (resume) {
+        frame.allow = "publickey-credentials-get";
+        frame.title = "Account sign-in";
+        frame.style.cssText = "position:fixed;inset:0;width:1px;height:1px;border:0;pointer-events:none;opacity:0";
+      } else frame.style.display = "none";
       // Consent/unlock replies come back immediately; this timeout only
       // guards a hung frame. It must outlast a slow submit, or the popup
       // fallback would repeat an action that already landed.
-      const timer = setTimeout(() => { cleanup(); reject(new Error("consent-required")); }, 45000);
+      const timer = setTimeout(() => { cleanup(); reject(new Error("consent-required")); }, resume ? 125000 : 45000);
       function cleanup() { clearTimeout(timer); pending.delete(id); frame.remove(); }
       pending.set(id, {
         resolve: v => { cleanup(); resolve(v); },
@@ -70,6 +106,7 @@
       });
       frame.src = origin + "/auth.html#sdk=" + payloadFor(req, id);
       document.body.appendChild(frame);
+      pending.get(id).source = frame.contentWindow;
     });
   }
   async function request(req) {
@@ -282,6 +319,59 @@
         JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
       emitChange();
       return identity;
+    },
+    async signIn({ app, resume, profile, selectAccount }) {
+      async function post(body) {
+        const response = await fetch("/api/vibeshift/signer/session", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(20000), credentials: "same-origin", body: JSON.stringify(body)
+        });
+        if (!response.ok) throw new Error("Session request failed: " + response.status);
+        return response.json();
+      }
+      let binding;
+      async function challenge(identity) {
+        const fid = Number(identity.fid);
+        const publicKey = "0x" + identity.appSigner?.pub;
+        if (identity.app !== app || !Number.isSafeInteger(fid) || fid <= 0 ||
+            !/^0x[0-9a-f]{64}$/.test(publicKey) || !identity.appSigner.scopes.includes("cast.publish"))
+          throw new Error("Allow posting to use this account for chat.");
+        const { nonce } = await post({ fid, publicKey });
+        binding = { fid, publicKey, nonce };
+        return nonce;
+      }
+      let identity, proof, complete;
+      if (resume) {
+        identity = this.session();
+        await challenge(identity);
+        proof = await iframeRequest({ type: "rooms.resume", app, ...binding });
+      } else {
+        const scopes = profile ? ["cast.publish", "profile.update"] : ["cast.publish"];
+        try {
+          ({ identity, proof, complete } = await popupRequest({
+            type: "identity.read", app, scopes, login: true, loginAck: true,
+            prompt: selectAccount ? "select_account" : undefined
+          }, challenge));
+        } catch (error) {
+          if (error.message === "signed out") this.disconnect();
+          throw error;
+        }
+      }
+      try {
+        if (!binding || !proof || proof.fid !== binding.fid || proof.nonce !== binding.nonce ||
+            proof.publicKey !== binding.publicKey || Number(identity.fid) !== binding.fid ||
+            "0x" + identity.appSigner?.pub !== binding.publicKey || identity.app !== app)
+          throw new Error("Account confirmation failed. Please try again.");
+        const result = await post({ ...binding, signature: proof.signature, custodySignature: proof.custodySignature });
+        if (result.fid !== binding.fid) throw new Error("Unexpected session account");
+        localStorage.setItem(SESSION_KEY, JSON.stringify({ origin, identity, at: Date.now() }));
+        emitChange();
+        complete?.(true);
+        return result;
+      } catch (error) {
+        complete?.(false);
+        throw error;
+      }
     },
     // Prepare on connect. Invoke the returned function from a user click.
     async prepareRoomsLogin(identity) {

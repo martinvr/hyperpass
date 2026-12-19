@@ -242,6 +242,9 @@
     if (parentFid && parentHash) parts.push(pBytes(3, castId(parentFid, parentHash)));
     else if (parentUrl) parts.push(pStr(7, parentUrl));
     parts.push(pStr(4, text));
+    const size = enc.encode(text).length;
+    if (size > 10000) throw new Error("Cast is too long");
+    if (size > 320) parts.push(pVar(8, size > 1024 ? 2 : 1));
     if (embedUrl) parts.push(pBytes(6, pStr(1, embedUrl)));
     if (quoteFid && quoteHash) parts.push(pBytes(6, pBytes(2, castId(quoteFid, quoteHash))));
     const body = concat(...parts);
