@@ -1,0 +1,39 @@
+html[data-pass-theme] {
+  --pass-action: var(--hp-bg, var(--hp-fg));
+  --pass-on-action: var(--hp-on-bg, var(--hp-surface));
+  --pass-radius: var(--hp-radius, .375rem);
+  --pass-border: var(--hp-border, var(--hp-secondary, currentColor));
+  background: var(--hp-page, var(--hp-surface));
+  color: var(--hp-fg);
+  font-family: var(--hp-font, system-ui, sans-serif);
+  accent-color: var(--pass-action);
+}
+[data-pass-theme] body {
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  max-width: 28rem;
+  margin: auto;
+  line-height: 1.5;
+}
+[data-pass-theme] h1 { text-transform: none; }
+[data-pass-theme] p, [data-pass-theme] summary { color: var(--hp-secondary, var(--hp-fg)); }
+[data-pass-theme] :is(a, h1 span, #recovery b) { color: var(--hp-accent, var(--hp-fg)); }
+[data-pass-theme] :is(button, #proceed) {
+  background: var(--pass-action);
+  color: var(--pass-on-action);
+  border: 1px solid transparent;
+  border-radius: var(--pass-radius);
+  min-height: 44px;
+}
+[data-pass-theme] :is(button.secondary, #cancel, input, textarea, #log, #recovery, #noPrf) {
+  background: var(--hp-surface);
+  color: var(--hp-fg);
+  border-color: var(--pass-border);
+  border-radius: var(--pass-radius);
+}
+[data-pass-theme] :is(#confirmBox, #statusLine, #stranded, #confirmScopes label) {
+  border-radius: var(--pass-radius);
+}
+[data-pass-theme] :is(#statusLine, #confirmText, #origin) { color: var(--hp-fg); }
+[data-pass-theme] :focus-visible { outline: 2px solid var(--hp-accent, var(--hp-fg)); outline-offset: 3px; }

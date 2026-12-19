@@ -303,6 +303,23 @@ Point your proxy at it, keep the bundle volume backed up, and set
 `Caddyfile.snippet` show one first-time setup. Same passkey hostname
 warning as above.
 
+### Updating pass.onchain.cooking (nc2)
+
+Pushing to `main` redeploys automatically through
+`.github/workflows/deploy-pass.yml`: it pulls the pass checkout on
+nc2, rebuilds the `:4471` container, and health-checks the relay and
+the public origin. The workflow needs an `nc2-pass` environment with
+the `NC2_SSH_KEY` secret and the `NC2_SSH_HOST`, `NC2_SSH_USER`,
+`NC2_KNOWN_HOSTS`, and `PASS_DEPLOY_DIR` variables. The host
+checkout must be clean or the pull fails loudly. Manual fallback on
+the host, from the pass checkout:
+
+```sh
+git pull --ff-only origin main
+docker compose up -d --build
+curl -s http://127.0.0.1:4471/api/registration-info
+```
+
 ## Relay API
 
 Identity and write plumbing only. Public reads (casts, profiles, feeds)
