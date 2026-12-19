@@ -237,11 +237,25 @@
   }
   const castId = (fid, hash) => concat(pVar(1, fid), pBytes(2, unhex(hash)));
 
-  async function buildCast({ signerSeed, signerPub, fid, text, parentFid, parentHash, parentUrl, embedUrl, quoteFid, quoteHash, timestamp }) {
+  async function buildCast({ signerSeed, signerPub, fid, text, mentions = [], parentFid, parentHash, parentUrl, embedUrl, quoteFid, quoteHash, timestamp }) {
     const parts = [];
+    if (!Array.isArray(mentions) || mentions.length > 10) throw new Error("Invalid cast mentions");
+    if (mentions.length) {
+      const bytes = enc.encode(text);
+      let previous = -1;
+      for (const { fid, position } of mentions) {
+        // Positions count UTF-8 bytes and must fall between characters.
+        if (!Number.isSafeInteger(fid) || fid <= 0 || !Number.isInteger(position) ||
+            position < 0 || position < previous || position > bytes.length ||
+            (bytes[position] & 0xc0) === 0x80) throw new Error("Invalid cast mention");
+        previous = position;
+      }
+      parts.push(pPacked(2, mentions.map(m => m.fid)));
+    }
     if (parentFid && parentHash) parts.push(pBytes(3, castId(parentFid, parentHash)));
     else if (parentUrl) parts.push(pStr(7, parentUrl));
     parts.push(pStr(4, text));
+    if (mentions.length) parts.push(pPacked(5, mentions.map(m => m.position)));
     const size = enc.encode(text).length;
     if (size > 10000) throw new Error("Cast is too long");
     if (size > 320) parts.push(pVar(8, size > 1024 ? 2 : 1));

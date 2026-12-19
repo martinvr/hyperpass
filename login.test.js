@@ -108,3 +108,103 @@ test('explicit sign-out from the account window clears the remembered app select
   assert.equal(flow.sdk.session(), null);
   assert.equal(flow.posts.length, 0);
 });
+
+function keySubmission(errors, changeAccount = false) {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const source = html.slice(html.indexOf('function isKeyRateLimit'), html.indexOf('async function handleSdkReq()'));
+  let now = 100000;
+  const submissions = [];
+  const context = {
+    session: { fid, custodyPriv: 'test' }, sdkReq: { login: true }, SDK_IFRAME: false,
+    Date: { now: () => now }, loginStatus() {},
+    sleep(ms) { now += ms; if (changeAccount) context.session = null; },
+    H: { buildKeyAdd: key => ({ message: key }) },
+    submit(key) {
+      submissions.push(key);
+      if (errors.length) throw new Error(errors.shift());
+    },
+  };
+  return { submissions, done: vm.runInNewContext(source + '\nsubmitPostingKey({scopes:[1]})', context) };
+}
+
+test('device key cooldown preserves approval and refreshes the posting key nonce', async () => {
+  const { done, submissions } = keySubmission(['submit rejected: rate limit exceeded for FID ' + fid]);
+  await done;
+  assert.deepEqual(submissions.map(key => key.nonce), [100, 161]);
+  assert.equal(submissions[1].fid, BigInt(fid));
+  assert.equal(submissions[1].scopes, submissions[0].scopes);
+});
+
+test('stops after one retry and never retries other rejections', async () => {
+  for (const errors of [['rate_limit', 'rate limited'], ['invalid key']]) {
+    const expected = errors.length;
+    const { done, submissions } = keySubmission(errors);
+    await assert.rejects(done);
+    assert.equal(submissions.length, expected);
+  }
+});
+
+test('signing out during cooldown cancels the retry', async () => {
+  const { done, submissions } = keySubmission(['rate limited'], true);
+  await assert.rejects(done, /Account changed/);
+  assert.equal(submissions.length, 1);
+});
+
+test('profile refresh during a scoped post cannot auto-post through the device key', async () => {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const fragment = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const queue = fragment('let pendingCast =', 'window.addEventListener("hashchange"');
+  const publish = fragment('  if (sdkReq.type === "cast.publish") {', '  if (sdkReq.type === "score.sign")');
+  const text = 'hello 🌍';
+  let reply;
+  const sends = [];
+  const ctx = {
+    session: { fid }, sdkReq: { app: 'rooms', type: 'cast.publish', text },
+    A: { enc: new TextEncoder() }, sdkGranted: () => true,
+    vaultSigner: async () => ({ seed: 'app' }),
+    H: { buildCast: async key => ({ message: key.signerSeed }) },
+    submit: async message => {
+      ctx.applyPendingCast();
+      sends.push(message);
+      return { hash: 'ab'.repeat(20) };
+    },
+    sdkReply: value => { reply = value; },
+    $: () => ({ click: () => sends.push('device') }), showPanel() {}, log() {},
+    setTimeout: fn => fn(),
+  };
+  await vm.runInNewContext(queue + '\n(async (app) => {' + publish + '})("rooms")', ctx);
+  assert.deepEqual(sends, ['app']);
+  assert.equal(reply.text, text);
+  assert.equal(reply.hash, 'ab'.repeat(20));
+});
+
+test('a timed-out cast does not launch a second write in a popup', async () => {
+  let expire, popups = 0;
+  const window = { addEventListener() {}, open() { popups++; throw Error('replayed'); } };
+  vm.runInNewContext(fs.readFileSync(require.resolve('./hyperpass.js'), 'utf8'), {
+    window, btoa, location: { origin: 'https://rooms.onchain.cooking' },
+    document: { createElement: () => ({ style: {}, remove() {} }), body: { appendChild() {} } },
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    setTimeout: fn => { expire = fn; }, clearTimeout() {},
+    localStorage: { getItem: () => null },
+  });
+  window.Hyperpass.configure({ origin });
+  const result = window.Hyperpass.request({ app: 'rooms', type: 'cast.publish', text: 'hello' });
+  expire();
+  await assert.rejects(result, /Check the room/);
+  assert.equal(popups, 0);
+});
+
+test('room casts encode large mention FIDs and UTF-8 byte positions', async () => {
+  const H = require('./hypersnap.js');
+  const signerSeed = new Uint8Array(32).fill(5);
+  const signerPub = (await require('./auth-crypto.js').signerKeys(signerSeed)).pub;
+  const input = { signerSeed, signerPub, fid, text: '👋 ', parentFid: 123,
+    parentHash: 'ab'.repeat(20), mentions: [{ fid, position: 5 }] };
+  const { message } = await H.buildCast(input);
+  const hex = Buffer.from(message).toString('hex');
+  assert.ok(hex.includes('12058180808010'));
+  assert.ok(hex.includes('2a0105'));
+  for (const position of [-1, 2, 6])
+    await assert.rejects(H.buildCast({ ...input, mentions: [{ fid, position }] }), /Invalid cast mention/);
+});

@@ -163,10 +163,10 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="bip39.js"></script>
 <script src="auth-crypto.js"></script>
 <script src="rooms.js"></script>
-<script src="hypersnap.js"></script>
+<script src="hypersnap.js?mentions=1"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0508";
+const APP_VERSION = "v2026.12.19-0934";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -353,10 +353,14 @@ function loginStatus(text) {
   $("authIntro").textContent = "Account ready · FID " + session.fid;
 }
 
-function returnToApp(target, brand, signedIn) {
+function returnToApp(target, brand, signedIn, error) {
   $("authHeadline").textContent = signedIn ? "Signed in to " + brand : "Sign-in incomplete";
   loginStatus(signedIn
     ? "Return to " + brand + ". You can close this tab."
+    : error === "Posting key rate limited"
+      ? "The network still limits new posting keys. Wait one minute before trying again. Your account is safe."
+    : error === "Posting key rejected"
+      ? "The network rejected the posting key. Your account still exists. Do not create another account."
     : "Your account still exists" + (session?.fid ? " (FID " + session.fid + ")" : "") + ". Return to " + brand + " and continue with the same passkey. Do not create another account.");
   const button = $("returnToApp");
   button.textContent = "Return to " + brand;
@@ -393,7 +397,7 @@ function sendResult(result, error, targetOrigin) {
   if (canReply) target.postMessage(
     { type: "hyperpass-result", id: sdkReq.id, result, error }, login ? callerOrigin() : targetOrigin);
   sdkReq = null;
-  if (login && (error || !canReply)) return returnToApp(target, brand, false);
+  if (login && (error || !canReply)) return returnToApp(target, brand, false, error);
   if (!SDK_IFRAME && !wait) setTimeout(() => window.close(), 300);
 }
 
@@ -545,11 +549,51 @@ function askScopeConsent(app, scopes, labels) {
     sw.onclick = () => done("switch");
   });
 }
+function isKeyRateLimit(error) {
+  return /rate[ _-]?limit/i.test(error.message);
+}
+
+// Device and app keys share HyperSnap's one KEY_ADD per minute per FID.
+async function submitPostingKey(key) {
+  const account = session;
+  const request = sdkReq;
+  const fid = account.fid;
+  function checkAccount() {
+    if (session !== account || session.fid !== fid || sdkReq !== request || !session.custodyPriv)
+      throw new Error("Account changed");
+  }
+  async function issue() {
+    checkAccount();
+    const { message } = await H.buildKeyAdd({ ...key, custodyPriv: account.custodyPriv,
+      fid: BigInt(fid), nonce: Math.floor(Date.now() / 1000) });
+    checkAccount();
+    await submit(message);
+    checkAccount();
+  }
+  try { return await issue(); }
+  catch (error) {
+    if (!request.login || SDK_IFRAME || !isKeyRateLimit(error)) throw error;
+  }
+  const retryAt = Date.now() + 61000;
+  while (Date.now() < retryAt) {
+    checkAccount();
+    const seconds = Math.ceil((retryAt - Date.now()) / 1000);
+    loginStatus("The network allows one new key per minute. Retrying in " + seconds + "s. Keep this tab open.");
+    await sleep(1000);
+  }
+  loginStatus("Requesting your posting key…");
+  await issue();
+}
+
 async function handleSdkReq() {
   if (sdkHandling) return;
   sdkHandling = true;
   try { return await handleSdkReqInner(); }
   catch (error) {
+    if (sdkReq?.type === "cast.publish") {
+      log("Posting failed: " + error.message);
+      return sdkReply(null, "Post not confirmed. Check the room before sending again.", callerOrigin());
+    }
     if (!sdkReq?.login || SDK_IFRAME) throw error;
     log("Sign-in could not finish: " + error.message);
     sendResult(null, "Sign-in incomplete", callerOrigin());
@@ -690,17 +734,12 @@ async function handleSdkReqInner() {
       }
       const seed = A.rand(32);
       const { pub } = await A.signerKeys(seed);
-      const nonce = Math.floor(Date.now() / 1000);
       log("issuing app signer for " + app + " scopes " + chosenTypes.join(","));
-      try { await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
-        signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
-        scopes: chosenTypes, ttl: chosenDays * 86400, nonce })).message); }
-      catch (e) {
-        if (String(e.message).includes("rate_limit")) {
-          $("statusLine").textContent = "Too many new app permissions in a minute. Wait 60 seconds and connect again.";
-          return sdkReply(null, "rate limited, retry in 60 seconds");
-        }
-        throw e;
+      try {
+        await submitPostingKey({ signerSeed: seed, signerPub: pub, scopes: chosenTypes, ttl: chosenDays * 86400 });
+      } catch (error) {
+        log("Posting key failed: " + error.message);
+        return sdkReply(null, isKeyRateLimit(error) ? "Posting key rate limited" : "Posting key rejected");
       }
       appSigner = { seed: A.hex(seed), pub: A.hex(pub), scopes: chosen,
         exp: Date.now() + chosenDays * 24 * 3600 * 1000 };
@@ -726,14 +765,8 @@ async function handleSdkReqInner() {
     const text = String(sdkReq.text || "");
     if (A.enc.encode(text).length > 10000) return sdkReply(null, "Cast is too long");
     if (sdkReq.app === "rooms" && !sdkGranted(app, "cast.publish")) return sdkReply(null, "Reconnect to Rooms");
-    if (!text) return sdkReply(null, "empty cast");
-    pendingCast = text;
-    pendingParent = {
-      ...(sdkReq.parentFid && sdkReq.parentHash
-        ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
-      ...(sdkReq.quoteFid && sdkReq.quoteHash
-        ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}),
-    };
+    if (!text && !sdkReq.embedUrl) return sdkReply(null, "empty cast");
+    // Only #cast links use pendingCast. A profile refresh can auto-post that queue.
     if (sdkGranted(app, "cast.publish")) {
       const vault = await vaultSigner(app, "cast.publish");
       if (!vault) return sdkReply(null, "consent-required");
@@ -742,12 +775,19 @@ async function handleSdkReqInner() {
         ...(sdkReq.parentFid && sdkReq.parentHash
           ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
         ...(sdkReq.parentUrl ? { parentUrl: sdkReq.parentUrl } : {}),
+        mentions: sdkReq.mentions,
         ...(sdkReq.embedUrl ? { embedUrl: sdkReq.embedUrl } : {}),
         ...(sdkReq.quoteFid ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}) });
       const r = await submit(built.message);
       return sdkReply({ hash: r.hash || A.hex(built.hash), text, fid: session.fid });
     }
     if (SDK_IFRAME) return sdkReply(null, "consent-required");
+    pendingParent = {
+      ...(sdkReq.parentFid && sdkReq.parentHash
+        ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
+      ...(sdkReq.quoteFid && sdkReq.quoteHash
+        ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}),
+    };
     $("castText").value = text;
     showPanel("stepCast");
     if (SDK_IFRAME && !sdkGranted(app, "cast.publish")) {
@@ -954,7 +994,7 @@ function setSession(s, how) {
   applyPendingCast();
   if (s && s.fid) {
     // The login flow fetches its own profile. A late refresh would replace its completion screen.
-    if (!sdkReq?.login) refreshProfile();
+    if (!sdkReq?.login && sdkReq?.type !== "cast.publish") refreshProfile();
     handleSdkReq();
     if (location.hash.includes("account=1")) { showPanel("stepKeys"); } }
 

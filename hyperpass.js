@@ -104,7 +104,10 @@
       // Consent/unlock replies come back immediately; this timeout only
       // guards a hung frame. It must outlast a slow submit, or the popup
       // fallback would repeat an action that already landed.
-      const timer = setTimeout(() => { cleanup(); reject(new Error("consent-required")); }, resume ? 125000 : 45000);
+      // An unanswered write may already have landed. Never replay it in a popup.
+      const timeoutError = req.type === "cast.publish"
+        ? "Post not confirmed. Check the room before sending again." : "consent-required";
+      const timer = setTimeout(() => { cleanup(); reject(new Error(timeoutError)); }, resume ? 125000 : 45000);
       function cleanup() { clearTimeout(timer); pending.delete(id); frame.remove(); }
       pending.set(id, {
         resolve: v => { cleanup(); resolve(v); },
