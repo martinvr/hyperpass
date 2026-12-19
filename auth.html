@@ -590,6 +590,9 @@ async function handleSdkReq() {
   sdkHandling = true;
   try { return await handleSdkReqInner(); }
   catch (error) {
+    if (sdkReq?.type === "profile.update") {
+      return sdkReply(null, "Profile update not confirmed. Check your profile.", callerOrigin());
+    }
     if (sdkReq?.type === "cast.publish") {
       log("Posting failed: " + error.message);
       return sdkReply(null, "Post not confirmed. Check the room before sending again.", callerOrigin());
@@ -640,7 +643,7 @@ async function handleSdkReqInner() {
       return sdkReply(null, error.message);
     }
   }
-  if (sdkReq.fid !== undefined && ["cast.publish", "profile.update"].includes(sdkReq.type) &&
+  if (sdkReq.fid !== undefined && ["identity.read", "cast.publish", "profile.update"].includes(sdkReq.type) &&
       Number(sdkReq.fid) !== Number(session.fid)) return sdkReply(null, "Account changed");
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
@@ -835,7 +838,7 @@ async function handleSdkReqInner() {
     const fields = [[1,"pfp",sdkReq.pfp],[2,"display name",sdkReq.displayName],
       [3,"bio",sdkReq.bio],[5,"url",sdkReq.url],[7,"location",sdkReq.location],
       [10,"banner",sdkReq.banner]]
-      .filter(f => typeof f[2] === "string" && f[2].length);
+      .filter(f => typeof f[2] === "string" && (f[2].length || f[0] === 1 || f[0] === 2));
     if (!fields.length) return sdkReply(null, "no profile fields");
     const vault = await vaultSigner(app, "profile.update");
     if (!vault) return sdkReply(null, "consent-required");
@@ -845,7 +848,8 @@ async function handleSdkReqInner() {
         userDataType: type, value: String(value).slice(0, 256) })).message);
       await sleep(1100);
     }
-    const profile = (await nodeProfile(session.fid)).profile || {};
+    // A read replica can lag an accepted write. Do not retry the write on a read failure.
+    const profile = await nodeProfile(session.fid).then(result => result.profile).catch(() => undefined);
     return sdkReply({ fid: session.fid, profile });
   }
   if (sdkReq.type === "reaction.like" || sdkReq.type === "cast.recast" ||

@@ -105,7 +105,8 @@
       // guards a hung frame. It must outlast a slow submit, or the popup
       // fallback would repeat an action that already landed.
       // An unanswered write may already have landed. Never replay it in a popup.
-      const timeoutError = req.type === "cast.publish"
+      const timeoutError = req.type === "profile.update" ? "Profile update not confirmed. Check your profile."
+        : req.type === "cast.publish"
         ? "Post not confirmed. Check the room before sending again." : "consent-required";
       const timer = setTimeout(() => { cleanup(); reject(new Error(timeoutError)); }, resume ? 125000 : 45000);
       function cleanup() { clearTimeout(timer); pending.delete(id); frame.remove(); }
@@ -330,7 +331,7 @@
       emitChange();
       return identity;
     },
-    async signIn({ app, resume, profile, selectAccount }) {
+    async signIn({ app, resume, profile, selectAccount, expectedFid }) {
       async function post(body) {
         const response = await fetch("/api/vibeshift/signer/session", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -343,6 +344,7 @@
       async function challenge(identity) {
         const fid = Number(identity.fid);
         const publicKey = "0x" + identity.appSigner?.pub;
+        if (expectedFid !== undefined && fid !== expectedFid) throw new Error("Account changed");
         if (identity.app !== app || !Number.isSafeInteger(fid) || fid <= 0 ||
             !/^0x[0-9a-f]{64}$/.test(publicKey) || !identity.appSigner.scopes.includes("cast.publish"))
           throw new Error("Allow posting to use this account for chat.");
@@ -359,7 +361,7 @@
         const scopes = profile ? ["cast.publish", "profile.update"] : ["cast.publish"];
         try {
           ({ identity, proof, complete } = await popupRequest({
-            type: "identity.read", app, scopes, login: true, loginAck: true,
+            type: "identity.read", app, scopes, login: true, loginAck: true, fid: expectedFid,
             prompt: selectAccount ? "select_account" : undefined
           }, challenge));
         } catch (error) {
@@ -454,6 +456,8 @@
       catch (e) {
         if (e.message !== "consent-required") throw e;
       }
+      // A profile-only grant must never replace the active posting session.
+      if (req.type === "profile.update") throw new Error("Reconnect with profile access to save changes.");
       await window.Hyperpass.connect({ app, scopes: [req.type] });
       return popupRequest({ ...req, app });
     },

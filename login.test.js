@@ -12,7 +12,7 @@ function loginWindow(options = {}) {
   let receive, id, answer, watch, request;
   let saved = options.selectAccount ? JSON.stringify({ origin, identity }) : undefined;
   const posts = [];
-  const popup = { postMessage(data, target) {
+  const popup = { close() { this.closed = true; }, postMessage(data, target) {
     assert.equal(target, origin);
     answer = data;
   } };
@@ -207,4 +207,13 @@ test('room casts encode large mention FIDs and UTF-8 byte positions', async () =
   assert.ok(hex.includes('2a0105'));
   for (const position of [-1, 2, 6])
     await assert.rejects(H.buildCast({ ...input, mentions: [{ fid, position }] }), /Invalid cast mention/);
+});
+
+test('profile approval cannot switch to another FID', async () => {
+  const flow = loginWindow({ expectedFid: fid, profile: true });
+  assert.equal(flow.request.fid, fid);
+  assert.deepEqual(flow.request.scopes, ['cast.publish', 'profile.update']);
+  flow.send({ type: 'rooms-challenge', identity: { ...identity, fid: fid + 1 } });
+  await assert.rejects(flow.login, /Account changed/);
+  assert.equal(flow.posts.length, 0);
 });
