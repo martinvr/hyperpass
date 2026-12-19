@@ -163,7 +163,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="bip39.js"></script>
 <script src="auth-crypto.js"></script>
 <script src="rooms.js"></script>
-<script src="hypersnap.js?mentions=1"></script>
+<script src="hypersnap.js?rooms=2.1"></script>
 <script>
 "use strict";
 const APP_VERSION = "v2026.12.19-0934";
@@ -593,6 +593,7 @@ async function handleSdkReq() {
     if (sdkReq?.type === "profile.update") {
       return sdkReply(null, "Profile update not confirmed. Check your profile.", callerOrigin());
     }
+    if (sdkReq?.type === "rooms.signCast") return sdkReply(null, "Unable to sign the Rooms cast.", callerOrigin());
     if (sdkReq?.type === "cast.publish") {
       log("Posting failed: " + error.message);
       return sdkReply(null, "Post not confirmed. Check the room before sending again.", callerOrigin());
@@ -763,6 +764,23 @@ async function handleSdkReqInner() {
     return sdkReply({ fid: session.fid, custody: session.custody,
       displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
       verified: !!profile.twitter, app, appSigner: appSignerMeta(appSigner) });
+  }
+  if (sdkReq.type === "rooms.signCast") {
+    const origin = callerOrigin();
+    const { fid, publicKey, text, parentFid, parentHash } = sdkReq;
+    const reply = typeof text === "string" && /^vs-room:v1:[\w-]{9908}$/.test(text);
+    const validParent = Number.isSafeInteger(parentFid) && parentFid > 0 && /^0x[0-9a-f]{40}$/.test(parentHash);
+    if (!loginBrand() || loginBrand().toLowerCase() !== app || fid !== Number(session.fid) ||
+        !/^0x[0-9a-f]{64}$/.test(publicKey) || typeof text !== "string" || A.enc.encode(text).length > 10000 ||
+        (reply ? !validParent : parentFid !== undefined || parentHash !== undefined ||
+          !/^(Vibeshift messaging key v2: |Vibeshift room v2: |rooms:directory:1:|rooms:recovery:1:)/.test(text)))
+      return sdkReply(null, "Invalid Rooms cast");
+    const vault = await vaultSigner(app, "cast.publish", publicKey);
+    if (!vault) return sdkReply(null, "consent-required", origin);
+    const built = await H.buildCast({ signerSeed: vault.seed, signerPub: vault.pub, fid: BigInt(fid), text, encodeEmptyMentions: true,
+      ...(reply ? { parentFid: BigInt(parentFid), parentHash } : {}) });
+    // The independent client checks the signed bytes and submits to its own node.
+    return sdkReply({ fid, signedCast: built.message }, null, origin);
   }
   if (sdkReq.type === "cast.publish") {
     const text = String(sdkReq.text || "");
@@ -998,7 +1016,7 @@ function setSession(s, how) {
   applyPendingCast();
   if (s && s.fid) {
     // The login flow fetches its own profile. A late refresh would replace its completion screen.
-    if (!sdkReq?.login && sdkReq?.type !== "cast.publish") refreshProfile();
+    if (!sdkReq?.login && sdkReq?.type !== "cast.publish" && sdkReq?.type !== "rooms.signCast") refreshProfile();
     handleSdkReq();
     if (location.hash.includes("account=1")) { showPanel("stepKeys"); } }
 

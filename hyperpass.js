@@ -457,6 +457,7 @@
         if (e.message !== "consent-required") throw e;
       }
       // A profile-only grant must never replace the active posting session.
+      if (req.type === "rooms.signCast") throw new Error("Reconnect your passkey in Rooms.");
       if (req.type === "profile.update") throw new Error("Reconnect with profile access to save changes.");
       await window.Hyperpass.connect({ app, scopes: [req.type] });
       return popupRequest({ ...req, app });

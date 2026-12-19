@@ -217,3 +217,29 @@ test('profile approval cannot switch to another FID', async () => {
   await assert.rejects(flow.login, /Account changed/);
   assert.equal(flow.posts.length, 0);
 });
+
+test('independent signing returns a cast without submitting it and requires the same account and origin', async () => {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const start = html.indexOf('  if (sdkReq.type === "rooms.signCast")');
+  const handler = html.slice(start, html.indexOf('  if (sdkReq.type === "cast.publish")', start));
+  const A = require('./auth-crypto.js');
+  const H = require('./hypersnap.js');
+  const seed = A.rand(32);
+  const { pub } = await A.signerKeys(seed);
+  const publicKey = '0x' + A.hex(pub);
+  const sign = (override = {}, brand = 'Rooms') => vm.runInNewContext('(async () => {' + handler + '})()', {
+    sdkReq: { type: 'rooms.signCast', fid, publicKey, text: 'rooms:directory:1:sealed', ...override },
+    A, H, session: { fid }, app: 'rooms', loginBrand: () => brand,
+    callerOrigin: () => 'https://rooms.onchain.cooking',
+    vaultSigner: async (_, scope, key) => scope === 'cast.publish' && key === publicKey ? { pub, seed } : null,
+    sdkReply(result, error) { if (error) throw Error(error); return result; },
+  });
+  const result = await sign();
+  assert.equal(result.fid, fid);
+  assert.ok(result.signedCast instanceof Uint8Array);
+  await assert.rejects(sign({ fid: fid + 1 }), /Invalid Rooms cast/);
+  await assert.rejects(sign({}, 'Vibeshift'), /Invalid Rooms cast/);
+  await assert.rejects(sign({ text: 'ordinary cast' }), /Invalid Rooms cast/);
+  await assert.rejects(sign({ text: 'vs-room:v1:' + 'a'.repeat(9908) }), /Invalid Rooms cast/);
+  await assert.rejects(sign({ publicKey: '0x' + '00'.repeat(32) }), /consent-required/);
+});
