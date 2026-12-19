@@ -9,7 +9,7 @@ reach this process.
 
 Local:  pip install grpcio protobuf
         python3 relay.py            # http://localhost:8765
-Env:    HS_GRPC=grpc.castrater.xyz:3383  PORT=8765
+Env:    HS_GRPC=ncvpsapi.onchain.cooking:3383  PORT=8765
 """
 import hashlib, json, os, re, sys, threading, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -22,7 +22,7 @@ import message_pb2 as mp
 import request_response_pb2 as rr
 import rpc_pb2_grpc as rpc_grpc
 
-GRPC = os.environ.get("HS_GRPC", "grpc.castrater.xyz:3383")
+GRPC = os.environ.get("HS_GRPC", "ncvpsapi.onchain.cooking:3383")
 PORT = int(os.environ.get("PORT", "8765"))
 BUNDLES = os.environ.get("BUNDLES_PATH", os.path.join(HERE, "bundles.json"))
 lock = threading.Lock()

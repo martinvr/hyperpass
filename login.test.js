@@ -46,6 +46,8 @@ function loginWindow(options = {}) {
 
 test('only the original account window can complete the single-window handshake', async () => {
   const flow = loginWindow();
+  assert.equal(flow.request.node, 'https://ncvpsapi.onchain.cooking');
+  assert.equal(flow.request.offerProfile, true);
   const start = { type: 'rooms-challenge', identity };
   flow.send(start, {});
   flow.send(start, undefined, 'https://unrelated.example');
@@ -242,4 +244,26 @@ test('independent signing returns a cast without submitting it and requires the 
   await assert.rejects(sign({ text: 'ordinary cast' }), /Invalid Rooms cast/);
   await assert.rejects(sign({ text: 'vs-room:v1:' + 'a'.repeat(9908) }), /Invalid Rooms cast/);
   await assert.rejects(sign({ publicKey: '0x' + '00'.repeat(32) }), /consent-required/);
+});
+
+test('reuses live combined grants and rejects revoked or mismatched keys', async () => {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const source = html.slice(html.indexOf('async function vaultSigner'), html.indexOf('async function sdkApprove'));
+  const keys = ['posting', 'combined', 'revoked'];
+  const context = {
+    session: { fid, custody: 'owner' }, callerOrigin: () => 'rooms', sdkGranted: () => true,
+    localStorage: {
+      length: keys.length, key: i => 'hp-app-signer:owner:rooms:rooms:' + keys[i],
+      getItem: key => JSON.stringify({ pub: key.split(':').pop(), seed: 'seed', exp: Date.now() + 60000,
+        scopes: key.endsWith('posting') ? ['cast.publish'] : ['cast.publish', 'profile.update'] }),
+    },
+    relay: async () => ({ signers: [{ key: 'posting' }, { key: 'combined' }] }), A: { unhex: x => x },
+  };
+  vm.runInNewContext(source, context);
+  assert.equal((await context.liveAppSigner('rooms', ['cast.publish'], { preferProfile: true })).pub, 'combined');
+  assert.equal((await context.vaultSigner('rooms', 'profile.update')).pub, 'combined');
+  assert.equal(await context.vaultSigner('rooms', 'profile.update', '0xrevoked'), null);
+  assert.equal(await context.vaultSigner('rooms', 'profile.update', '0xposting'), null);
+  context.sdkGranted = () => false;
+  assert.equal(await context.vaultSigner('rooms', 'profile.update'), null);
 });

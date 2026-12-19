@@ -16,9 +16,9 @@ Compute will eventually hold leaderboard state; Hyperpass is the identity
 layer that signs score submissions into it. X Player Cards are one
 surface where that matters, not the boundary of the thing.
 
-Live demo: https://hyperpass.castrater.xyz
+Live demo: https://pass.onchain.cooking
 
-SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
+SDK demo: https://pass.onchain.cooking/sdk-demo.html
 
 ## What it does
 
@@ -58,7 +58,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
+<script src="https://pass.onchain.cooking/hyperpass.js"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -68,7 +68,7 @@ Hyperpass.configure({ origin: "https://pass.example.com",
   node: "https://haatz.quilibrium.com" }); // node = public reads
 ```
 
-Demo exercising every call: https://hyperpass.castrater.xyz/sdk-demo.html
+Demo exercising every call: https://pass.onchain.cooking/sdk-demo.html
 
 ### Standard bar: Connect / Disconnect + Settings
 
@@ -169,7 +169,7 @@ by node REST APIs, no auth, CORS open. The SDK is only a helper:
 `Hyperpass.casts({ parentUrl })` or `Hyperpass.casts({ parentFid, parentHash })`
 returns reply casts `[{ fid, hash, text, timestamp, parentFid, parentHash, parentUrl }]`
 newest first, and `profile.read` reads UserData, all direct from the
-configured node (default `https://hypersnap.castrater.xyz`), never
+configured node (default `https://ncvpsapi.onchain.cooking`), never
 through the Hyperpass relay. Presentation, refresh, and polling choices
 belong to the app.
 
@@ -223,8 +223,8 @@ relay.py            static server + API + gRPC forwarding
   bundles.json      encrypted bundles, the only server state
     |
     v
-Hypersnap node      grpc.castrater.xyz:3383 (SubmitMessage),
-                    https://hypersnap.castrater.xyz (reads)
+Hypersnap node      ncvpsapi.onchain.cooking:3383 (SubmitMessage),
+                    https://ncvpsapi.onchain.cooking (reads)
 ```
 
 Trust model: self-custodial with a trusted web application delivery
@@ -267,7 +267,7 @@ Passkeys require HTTPS or exactly `localhost`. Open
 One frontend, one SDK, two interchangeable relay backends behind the
 same origin and API. Apps only choose an origin; they cannot tell which
 backend serves it. Our live system runs the Cloudflare option at
-https://hyperpass.castrater.xyz.
+https://pass.onchain.cooking.
 
 ### Option A: Cloudflare (what we run)
 
@@ -284,7 +284,7 @@ npm run deploy
 ```
 
 Set your own custom domain in `cloudflare/wrangler.jsonc` before
-deploying. It currently contains our `hyperpass.castrater.xyz`.
+deploying. The example Worker route is separate from the nc2 Pass service.
 Passkeys are bound to the hostname that created them, so pick the
 domain you intend to keep: moving to a different subdomain means users
 create a new passkey there.
@@ -385,7 +385,7 @@ Copy this prompt into a coding agent to wire Hyperpass into an app:
 ```text
 Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
 
-1. Load the SDK: <script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
+1. Load the SDK: <script src="https://pass.onchain.cooking/hyperpass.js"></script>
 2. Add the standard sign-in button where sign-in belongs:
    <span id="hyperpass"></span>
    <script>
@@ -402,7 +402,7 @@ Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID wi
 mark: "light" for the transparent inverse mark on light surfaces, or
 mark: "auto" to follow prefers-color-scheme. Theme the button with CSS variables on a parent: --hyperpass-surface, --hyperpass-fg, --hyperpass-border, --hyperpass-radius, --hyperpass-font.
 
-Docs and live demo: https://hyperpass.castrater.xyz/sdk-demo.html
+Docs and live demo: https://pass.onchain.cooking/sdk-demo.html
 Source, MIT, self-hostable: https://github.com/i001962/hyperpass
 Proof of concept, unaudited. New FIDs only. Custody keys stay with the user and export as a standard seed phrase.
 ```

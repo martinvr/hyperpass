@@ -249,7 +249,7 @@ function readSdkReq() {
 }
 const SDK_IFRAME = window.parent !== window;
 const NODE = (sdkReq && /^https:\/\//.test(sdkReq.node || ""))
-  ? sdkReq.node.replace(/\/$/, "") : "https://hypersnap.castrater.xyz";
+  ? sdkReq.node.replace(/\/$/, "") : "https://ncvpsapi.onchain.cooking";
 async function nodeProfile(fid) {
   const r = await fetch(NODE + "/v1/userDataByFid?fid=" + encodeURIComponent(fid), { signal: AbortSignal.timeout(6000) });
   if (!r.ok) throw new Error("node profile read failed " + r.status);
@@ -424,24 +424,33 @@ function appSignerMeta(signer) {
 // caller escalates to consent instead of signing with the device signer.
 async function vaultSigner(app, scope, expectedKey) {
   if (!sdkGranted(app, scope)) return null;
-  const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
-  let found = null;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || !k.startsWith(prefix)) continue;
-      const v = JSON.parse(localStorage.getItem(k) || "null");
-      if (v && v.seed && v.exp > Date.now() && (v.scopes || []).includes(scope) &&
-          (!expectedKey || "0x" + v.pub === expectedKey)) found = v;
-    }
-  } catch (e) {}
-  if (!found) return null;
-  try {
-    const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
-    if (!live.some(x => x.key === found.pub &&
-        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return null;
-  } catch (e) { return null; }
-  return { seed: A.unhex(found.seed), pub: A.unhex(found.pub) };
+  const signer = await liveAppSigner(app, [scope], { expectedKey });
+  return signer ? { seed: A.unhex(signer.seed), pub: A.unhex(signer.pub) } : null;
+}
+
+async function liveAppSigner(app, scopes, { expectedKey, preferProfile } = {}) {
+  const account = session;
+  const prefix = "hp-app-signer:" + account.custody + ":" + callerOrigin() + ":" + app + ":";
+  const candidates = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    let signer;
+    try { signer = JSON.parse(localStorage.getItem(key)); } catch { continue; }
+    if (!signer?.seed || !(signer.exp > Date.now()) || !Array.isArray(signer.scopes)) continue;
+    if (expectedKey && "0x" + signer.pub !== expectedKey) continue;
+    if (scopes.every(scope => signer.scopes.includes(scope))) candidates.push(signer);
+  }
+  if (!candidates.length) return null;
+  const live = (await relay("/api/signers?fid=" + account.fid)).signers || [];
+  if (account !== session) throw new Error("Account changed");
+  const valid = candidates.filter(signer => signer.exp > Date.now() &&
+    live.some(key => key.key === signer.pub && (!key.expiresAt || key.expiresAt * 1000 > Date.now())));
+  if (preferProfile && sdkGranted(app, "profile.update")) {
+    const combined = valid.find(signer => signer.scopes.includes("profile.update"));
+    if (combined) return combined;
+  }
+  return valid[0] || null;
 }
 async function sdkApprove(app, scope, message) {
   if (sdkGranted(app, scope)) return true;
@@ -652,39 +661,12 @@ async function handleSdkReqInner() {
       "reaction.like":"like", "reaction.remove":"remove likes",
       "cast.remove":"delete your casts",
       "link.follow":"follow", "link.unfollow":"unfollow",
-      "profile.update":"update your profile" };
+      "profile.update":"Update my profile when I save changes (optional)" };
     const TYPE = { "cast.publish": 1, "cast.remove": 2, "reaction.like": 3,
       "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
       "link.unfollow": 6, "profile.update": 11 };
-    const typeScopes = [...new Set(scopes.map(x => TYPE[x]).filter(Boolean))];
-    let cacheKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + typeScopes.join(",");
-    let cachedSigner = null;
-    // Reuse any cached signer whose scopes cover the request. A connect
-    // asking only cast.publish must not re-consent because the live
-    // signer was issued for cast+like+follow.
-    try {
-      const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!k || !k.startsWith(prefix)) continue;
-        const v = JSON.parse(localStorage.getItem(k) || "null");
-        if (v && v.exp > Date.now() && scopes.every(x => (v.scopes || []).includes(x))) {
-          cachedSigner = v; cacheKey = k; break;
-        }
-      }
-    } catch (e) {}
-    let cachedLive = false;
-    if (cachedSigner && cachedSigner.exp > Date.now() + 300000) {
-      try {
-        const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
-        cachedLive = live.some(x => x.key === cachedSigner.pub &&
-          (!x.expiresAt || x.expiresAt * 1000 > Date.now()));
-      } catch (e) {}
-      if (!cachedLive) {
-        try { localStorage.removeItem(cacheKey); } catch (e) {}
-        cachedSigner = null;
-      }
-    }
+    const cachedSigner = scopes.length
+      ? await liveAppSigner(app, scopes, { preferProfile: sdkReq.offerProfile }) : null;
     // Consent is owed when sign-in is new here, any requested scope is
     // not already granted, or the signer behind a prior grant was
     // revoked. Revocation must not silently resurrect permission from
@@ -693,11 +675,15 @@ async function handleSdkReqInner() {
     let chosenDays = 30;
     const needsConsent = !sdkGranted(app, "identity.read") ||
       scopes.some(scope => !sdkGranted(app, scope)) ||
-      (scopes.length > 0 && !cachedLive);
+      (scopes.length > 0 && !cachedSigner);
     if (needsConsent || sdkReq.login || sdkReq.prompt === "select_account") {
       if (SDK_IFRAME) return sdkReply(null, "consent-required");
       const account = session;
-      const consent = await askScopeConsent(app, needsConsent ? scopes : [], LABEL);
+      // Offer profile editing alongside a new posting grant. Never expand an existing grant silently.
+      const offered = sdkReq.login && sdkReq.offerProfile && loginBrand() &&
+        scopes.length === 1 && scopes[0] === "cast.publish"
+        ? [...scopes, "profile.update"] : scopes;
+      const consent = await askScopeConsent(app, needsConsent ? offered : [], LABEL);
       if (consent === "switch") { switchAccount(); return; }
       if (consent === "signout") return leaveLogin("signed out");
       if (consent === null) return sdkReq.login ? leaveLogin("cancelled") : sdkReply(null, "user rejected");
@@ -725,7 +711,7 @@ async function handleSdkReqInner() {
         if (!await requireCustody() || session.custody !== custody || Number(session.fid) !== Number(fid))
           throw new Error("Confirm the same passkey to sign in");
       }
-      if (cachedLive && chosen.every(x => (cachedSigner.scopes || []).includes(x))) {
+      if (cachedSigner && chosen.every(x => (cachedSigner.scopes || []).includes(x))) {
         log("reusing app signer for " + app);
         return sdkReply({ fid: session.fid, custody: session.custody,
           displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,

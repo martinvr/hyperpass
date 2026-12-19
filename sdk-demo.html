@@ -51,7 +51,7 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
 <p>Copy this prompt into your coding agent and it can wire Hyperpass into your app.</p>
 <textarea id="agentPrompt" rows="16" readonly>Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
 
-1. Load the SDK: <script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
+1. Load the SDK: <script src="https://pass.onchain.cooking/hyperpass.js"></script>
 2. Add the standard sign-in button where sign-in belongs:
    <span id="hyperpass"></span>
    <script>
@@ -66,7 +66,7 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
 7. Read publicly straight from a Hypersnap node, no auth: Hyperpass.casts({ parentUrl }) or Hyperpass.casts({ parentFid, parentHash }), and Hyperpass.request({ type: "profile.read", fid }). Presentation, refresh, and polling are the app's job, not the SDK's.
 8. Theme the button with CSS variables on a parent: --hyperpass-surface, --hyperpass-fg, --hyperpass-border, --hyperpass-radius, --hyperpass-font.
 
-Docs and live demo: https://hyperpass.castrater.xyz/sdk-demo.html
+Docs and live demo: https://pass.onchain.cooking/sdk-demo.html
 Source, MIT, self-hostable: https://github.com/i001962/hyperpass
 Proof of concept, unaudited. New FIDs only. Custody keys stay with the user and export as a standard seed phrase.</textarea>
 <button id="copyPrompt">Copy prompt</button></div>

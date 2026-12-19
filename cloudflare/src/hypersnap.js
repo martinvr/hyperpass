@@ -9,7 +9,7 @@ export { GrpcError };
 
 export class Hypersnap {
   constructor(env) {
-    this.host = env.HYPERSNAP_GRPC_HOST || "grpc.castrater.xyz";
+    this.host = env.HYPERSNAP_GRPC_HOST || "ncvpsapi.onchain.cooking";
     this.port = Number(env.HYPERSNAP_GRPC_PORT || 3383);
   }
 
