@@ -32,7 +32,7 @@
   border-color: var(--pass-border);
   border-radius: var(--pass-radius);
 }
-:root :is(#confirmBox, #statusLine, #stranded, #confirmScopes label) {
+:root :is(#statusLine, #stranded) {
   border-radius: var(--pass-radius);
 }
 :root :is(#statusLine, #confirmText, #origin) { color: var(--hp-fg); }
@@ -96,6 +96,7 @@
 }
 #otherWays, #diagnostics, #confirmBox { border-top: 1px solid var(--pass-border); }
 #confirmBox { padding-top: 6px; }
+#statusLine { width: fit-content; max-width: 100%; box-sizing: border-box; padding: 6px 12px; background: color-mix(in srgb, currentColor 7%, transparent); }
 summary { font-size: 14px; }
 #confirmScopes label {
   display: flex;

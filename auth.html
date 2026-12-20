@@ -36,8 +36,7 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <h1 id="authHeadline">New <span>Hypersnap</span> account</h1>
 <p id="authIntro">This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.</p>
 
-<p id="statusLine" style="background:var(--hp-surface,#141a30);border-radius:var(--hp-radius,10px);padding:10px 14px;color:var(--hp-fg,#ffd23f)"></p>
-<button id="cancelLogin" class="secondary" style="display:none">Cancel sign-in</button>
+<p id="statusLine" role="status"></p>
 <button id="returnToApp" style="display:none"></button>
 <div id="stepStart">
 <p id="startTitle"><b>Step 1 of 4: your passkey</b> (one time)</p>
@@ -70,6 +69,7 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <button id="import" class="secondary">Import bundle</button>
 </details>
 </div>
+<button id="cancelLogin" class="secondary" style="display:none">Cancel sign-in</button>
 <div id="stepRegister" style="display:none">
 <p><b>Step 2 of 4: register</b> (one time)<br>
 Mines a small proof of work and mints your FID. About a minute.</p>
