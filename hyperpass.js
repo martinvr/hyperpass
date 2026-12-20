@@ -107,7 +107,9 @@
       // An unanswered write may already have landed. Never replay it in a popup.
       const timeoutError = req.type === "profile.update" ? "Profile update not confirmed. Check your profile."
         : req.type === "cast.publish"
-        ? "Post not confirmed. Check the room before sending again." : "consent-required";
+        ? "Post not confirmed. Check the room before sending again."
+        : req.fid !== undefined && !resume && req.type !== "rooms.signCast"
+        ? "Action not confirmed. Check before retrying." : "consent-required";
       const timer = setTimeout(() => { cleanup(); reject(new Error(timeoutError)); }, resume ? 125000 : 45000);
       function cleanup() { clearTimeout(timer); pending.delete(id); frame.remove(); }
       pending.set(id, {
@@ -353,12 +355,19 @@
         return nonce;
       }
       let identity, proof, complete;
+      // Give accounts signed in before action permissions existed one review.
+      // Remember the review even when the user declines optional permissions.
+      if (resume && !this.session()?.reviewedActions) {
+        expectedFid = Number(this.session()?.fid);
+        resume = false;
+      }
       if (resume) {
         identity = this.session();
         await challenge(identity);
         proof = await iframeRequest({ type: "rooms.resume", app, ...binding });
       } else {
-        const scopes = profile ? ["cast.publish", "profile.update"] : ["cast.publish"];
+        const scopes = ["cast.publish", "cast.remove", "reaction.like", "reaction.remove", "profile.update"];
+        if (app === "vibeshift") scopes.push("cast.recast", "link.follow", "link.unfollow");
         try {
           ({ identity, proof, complete } = await popupRequest({
             type: "identity.read", app, scopes, offerProfile: !profile, login: true, loginAck: true, fid: expectedFid,
@@ -376,7 +385,9 @@
           throw new Error("Account confirmation failed. Please try again.");
         const result = await post({ ...binding, signature: proof.signature, custodySignature: proof.custodySignature });
         if (result.fid !== binding.fid) throw new Error("Unexpected session account");
-        localStorage.setItem(SESSION_KEY, JSON.stringify({ origin, identity, at: Date.now() }));
+        localStorage.setItem(SESSION_KEY, JSON.stringify({
+          origin, identity: { ...identity, reviewedActions: true }, at: Date.now()
+        }));
         emitChange();
         complete?.(true);
         return result;
@@ -459,6 +470,7 @@
       // A profile-only grant must never replace the active posting session.
       if (req.type === "rooms.signCast") throw new Error("Reconnect your passkey in Rooms.");
       if (req.type === "profile.update") throw new Error("Reconnect with profile access to save changes.");
+      if (req.fid !== undefined) throw new Error("Reconnect this account to renew its permissions.");
       await window.Hyperpass.connect({ app, scopes: [req.type] });
       return popupRequest({ ...req, app });
     },

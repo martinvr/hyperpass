@@ -156,7 +156,7 @@ test('profile refresh during a scoped post cannot auto-post through the device k
   const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
   const fragment = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
   const queue = fragment('let pendingCast =', 'window.addEventListener("hashchange"');
-  const publish = fragment('  if (sdkReq.type === "cast.publish") {', '  if (sdkReq.type === "score.sign")');
+  const publish = fragment('  if (sdkReq.type === "cast.publish" || sdkReq.type === "cast.prepare") {', '  if (sdkReq.type === "score.sign")');
   const text = 'hello 🌍';
   let reply;
   const sends = [];
@@ -214,7 +214,7 @@ test('room casts encode large mention FIDs and UTF-8 byte positions', async () =
 test('profile approval cannot switch to another FID', async () => {
   const flow = loginWindow({ expectedFid: fid, profile: true });
   assert.equal(flow.request.fid, fid);
-  assert.deepEqual(flow.request.scopes, ['cast.publish', 'profile.update']);
+  assert.deepEqual(flow.request.scopes, ['cast.publish', 'cast.remove', 'reaction.like', 'reaction.remove', 'profile.update']);
   flow.send({ type: 'rooms-challenge', identity: { ...identity, fid: fid + 1 } });
   await assert.rejects(flow.login, /Account changed/);
   assert.equal(flow.posts.length, 0);
@@ -223,7 +223,7 @@ test('profile approval cannot switch to another FID', async () => {
 test('independent signing returns a cast without submitting it and requires the same account and origin', async () => {
   const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
   const start = html.indexOf('  if (sdkReq.type === "rooms.signCast")');
-  const handler = html.slice(start, html.indexOf('  if (sdkReq.type === "cast.publish")', start));
+  const handler = html.slice(start, html.indexOf('  if (sdkReq.type === "cast.publish" ||', start));
   const A = require('./auth-crypto.js');
   const H = require('./hypersnap.js');
   const seed = A.rand(32);
@@ -335,4 +335,26 @@ test('profile and posting access defaults to 30 days and offers 90 days', async 
     controls.confirmYes.onclick();
     assert.equal((await consent).days, days);
   }
+});
+
+test('Vibeshift requests delete, reactions, follows and profile actions together', async () => {
+  const flow = loginWindow({ app: 'vibeshift' });
+  assert.deepEqual(flow.request.scopes, ['cast.publish', 'cast.remove', 'reaction.like', 'reaction.remove',
+    'profile.update', 'cast.recast', 'link.follow', 'link.unfollow']);
+  flow.close();
+  await assert.rejects(flow.login, /cancelled/);
+});
+
+test('preparing a queued room message signs once and leaves submission to the outbox', async () => {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const source = html.slice(html.indexOf('  if (sdkReq.type === "cast.publish" ||'), html.indexOf('  if (sdkReq.type === "score.sign")'));
+  const message = new Uint8Array([1, 2]);
+  const result = await vm.runInNewContext('(async () => {' + source + '})()', {
+    sdkReq: { app: 'rooms', type: 'cast.prepare', text: 'hello', fid }, session: { fid },
+    app: 'rooms', A: { enc: new TextEncoder() }, H: { buildCast: () => ({ message }) },
+    sdkGranted: () => true, vaultSigner: async () => ({ seed: 'app' }), callerOrigin: () => origin,
+    sdkReply: value => value, submit: () => assert.fail('submitted before checkpoint'),
+  });
+  assert.equal(result.signedCast, message);
+  assert.equal(result.fid, fid);
 });

@@ -488,7 +488,7 @@ function askScopeConsent(app, scopes, labels) {
       $("authIntro").textContent = "Choose which account to use.";
       $("statusLine").textContent = "FID " + session.fid;
       $("confirmText").textContent = scopes.length
-        ? "Allow " + loginBrand() + " to post messages you send. You can revoke this permission in Settings."
+        ? "Choose what " + loginBrand() + " can do without asking again. Only posting is required. Revoke access in Settings."
         : "Continue with this account and its existing permissions. Your browser may ask for your passkey.";
     }
     const checks = scopes.map(scope => {
@@ -603,10 +603,13 @@ async function handleSdkReq() {
       return sdkReply(null, "Profile update not confirmed. Check your profile.", callerOrigin());
     }
     if (sdkReq?.type === "rooms.signCast") return sdkReply(null, "Unable to sign the Rooms cast.", callerOrigin());
+    if (sdkReq?.type === "cast.prepare") return sdkReply(null, "Could not prepare the message.", callerOrigin());
     if (sdkReq?.type === "cast.publish") {
       log("Posting failed: " + error.message);
       return sdkReply(null, "Post not confirmed. Check the room before sending again.", callerOrigin());
     }
+    if (["cast.remove", "reaction.like", "reaction.remove", "cast.recast", "link.follow", "link.unfollow"].includes(sdkReq?.type))
+      return sdkReply(null, "Action not confirmed. Check the current state before retrying.", callerOrigin());
     if (!sdkReq?.login || SDK_IFRAME) throw error;
     log("Sign-in could not finish: " + error.message);
     sendResult(null, "Sign-in incomplete", callerOrigin());
@@ -653,14 +656,14 @@ async function handleSdkReqInner() {
       return sdkReply(null, error.message);
     }
   }
-  if (sdkReq.fid !== undefined && ["identity.read", "cast.publish", "profile.update"].includes(sdkReq.type) &&
+  if (sdkReq.fid !== undefined && sdkReq.type !== "profile.read" &&
       Number(sdkReq.fid) !== Number(session.fid)) return sdkReply(null, "Account changed");
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
-    const LABEL = { "cast.publish":"post casts", "cast.recast":"recast",
-      "reaction.like":"like", "reaction.remove":"remove likes",
-      "cast.remove":"delete your casts",
-      "link.follow":"follow", "link.unfollow":"unfollow",
+    const LABEL = { "cast.publish":"post casts", "cast.recast":"Recast posts",
+      "reaction.like":"Like posts", "reaction.remove":"Undo likes and recasts",
+      "cast.remove":"Delete my messages and casts when I ask",
+      "link.follow":"Follow accounts", "link.unfollow":"Unfollow accounts",
       "profile.update":"Update my profile when I save changes (optional)" };
     const TYPE = { "cast.publish": 1, "cast.remove": 2, "reaction.like": 3,
       "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
@@ -694,6 +697,9 @@ async function handleSdkReqInner() {
         chosenDays = consent.days;
         const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
         const expires = Date.now() + chosenDays * 24 * 3600 * 1000;
+        for (const scope of offered) {
+          if (!chosen.includes(scope)) delete grants[sdkGrantKey(app, scope)];
+        }
         for (const scope of ["identity.read", ...chosen]) grants[sdkGrantKey(app, scope)] = expires;
         localStorage.setItem("hp-grants", JSON.stringify(grants));
       }
@@ -703,7 +709,7 @@ async function handleSdkReqInner() {
     try { profile = (await nodeProfile(session.fid)).profile || {}; } catch (e) {}
     let appSigner = null;
     if (chosen.length) {
-      const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
+      const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))].sort((a, b) => a - b);
       const chosenKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + chosenTypes.join(",");
       // A restored tab has no custody secret. Unlock the same custody account for this login.
       if (sdkReq.login && !session.custodyPriv) {
@@ -768,9 +774,10 @@ async function handleSdkReqInner() {
     // The independent client checks the signed bytes and submits to its own node.
     return sdkReply({ fid, signedCast: built.message }, null, origin);
   }
-  if (sdkReq.type === "cast.publish") {
+  if (sdkReq.type === "cast.publish" || sdkReq.type === "cast.prepare") {
     const text = String(sdkReq.text || "");
     if (A.enc.encode(text).length > 10000) return sdkReply(null, "Cast is too long");
+    if (sdkReq.type === "cast.prepare" && !sdkGranted(app, "cast.publish")) return sdkReply(null, "consent-required");
     if (sdkReq.app === "rooms" && !sdkGranted(app, "cast.publish")) return sdkReply(null, "Reconnect to Rooms");
     if (!text && !sdkReq.embedUrl) return sdkReply(null, "empty cast");
     // Only #cast links use pendingCast. A profile refresh can auto-post that queue.
@@ -785,6 +792,9 @@ async function handleSdkReqInner() {
         mentions: sdkReq.mentions,
         ...(sdkReq.embedUrl ? { embedUrl: sdkReq.embedUrl } : {}),
         ...(sdkReq.quoteFid ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}) });
+      if (sdkReq.type === "cast.prepare") {
+        return sdkReply({ signedCast: built.message, text, fid: session.fid }, null, callerOrigin());
+      }
       const r = await submit(built.message);
       return sdkReply({ hash: r.hash || A.hex(built.hash), text, fid: session.fid });
     }
@@ -858,19 +868,16 @@ async function handleSdkReqInner() {
   }
   if (sdkReq.type === "reaction.like" || sdkReq.type === "cast.recast" ||
       sdkReq.type === "reaction.remove") {
-    const verb = sdkReq.type === "reaction.like" ? "like"
-      : sdkReq.type === "cast.recast" ? "recast" : "remove your reaction from";
     const vault = await vaultSigner(app, sdkReq.type);
     if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildReaction({
       signerSeed: vault.seed, signerPub: vault.pub,
       fid: BigInt(session.fid),
-      reactionType: sdkReq.type === "cast.recast" ? 2 : 1,
+      reactionType: sdkReq.type === "cast.recast" || (sdkReq.type === "reaction.remove" && sdkReq.reaction === "recast") ? 2 : 1,
       targetFid: BigInt(sdkReq.targetFid), targetHash: sdkReq.targetHash,
       remove: sdkReq.type === "reaction.remove" })));
   }
   if (sdkReq.type === "link.follow" || sdkReq.type === "link.unfollow") {
-    const verb = sdkReq.type === "link.follow" ? "follow" : "unfollow";
     const vault = await vaultSigner(app, sdkReq.type);
     if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildLink({
@@ -991,7 +998,8 @@ function usesScopedSession() {
   const brand = loginBrand();
   return Boolean(brand && sdkReq?.app === brand.toLowerCase() &&
     (sdkReq.login || ["rooms.resume", "vibeshift.session", "rooms.identity", "rooms.signCast",
-      "cast.publish", "profile.update", "profile.read"].includes(sdkReq.type)));
+      "cast.publish", "cast.prepare", "cast.remove", "cast.recast", "reaction.like", "reaction.remove",
+      "link.follow", "link.unfollow", "profile.update", "profile.read"].includes(sdkReq.type)));
 }
 
 // The vault verifies its own origin-bound signer on every write. No device key
