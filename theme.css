@@ -1,14 +1,14 @@
-html[data-pass-theme] {
+:root {
   --pass-action: var(--hp-bg, var(--hp-fg));
   --pass-on-action: var(--hp-on-bg, var(--hp-surface));
-  --pass-radius: var(--hp-radius, .375rem);
+  --pass-radius: var(--hp-radius, 12px);
   --pass-border: var(--hp-border, var(--hp-secondary, currentColor));
   background: var(--hp-page, var(--hp-surface));
   color: var(--hp-fg);
   font-family: var(--hp-font, system-ui, sans-serif);
   accent-color: var(--pass-action);
 }
-[data-pass-theme] body {
+:root body {
   background: transparent;
   color: inherit;
   font-family: inherit;
@@ -16,24 +16,113 @@ html[data-pass-theme] {
   margin: auto;
   line-height: 1.5;
 }
-[data-pass-theme] h1 { text-transform: none; }
-[data-pass-theme] p, [data-pass-theme] summary { color: var(--hp-secondary, var(--hp-fg)); }
-[data-pass-theme] :is(a, h1 span, #recovery b) { color: var(--hp-accent, var(--hp-fg)); }
-[data-pass-theme] :is(button, #proceed) {
+:root h1 { text-transform: none; }
+:root p, :root summary { color: var(--hp-secondary, var(--hp-fg)); }
+:root :is(a, h1 span, #recovery b) { color: var(--hp-accent, var(--hp-fg)); }
+:root :is(button, #proceed) {
   background: var(--pass-action);
   color: var(--pass-on-action);
   border: 1px solid transparent;
   border-radius: var(--pass-radius);
   min-height: 44px;
 }
-[data-pass-theme] :is(button.secondary, #cancel, input, textarea, #log, #recovery, #noPrf) {
+:root :is(button.secondary, #cancel, input, textarea, #log, #recovery, #noPrf) {
   background: var(--hp-surface);
   color: var(--hp-fg);
   border-color: var(--pass-border);
   border-radius: var(--pass-radius);
 }
-[data-pass-theme] :is(#confirmBox, #statusLine, #stranded, #confirmScopes label) {
+:root :is(#confirmBox, #statusLine, #stranded, #confirmScopes label) {
   border-radius: var(--pass-radius);
 }
-[data-pass-theme] :is(#statusLine, #confirmText, #origin) { color: var(--hp-fg); }
-[data-pass-theme] :focus-visible { outline: 2px solid var(--hp-accent, var(--hp-fg)); outline-offset: 3px; }
+:root :is(#statusLine, #confirmText, #origin) { color: var(--hp-fg); }
+:root :focus-visible { outline: 2px solid var(--hp-accent, var(--hp-fg)); outline-offset: 3px; }
+
+:root:not([data-pass-theme]) {
+  color-scheme: light dark;
+  --hp-page: Canvas;
+  --hp-surface: Canvas;
+  --hp-fg: CanvasText;
+  --hp-bg: CanvasText;
+  --hp-on-bg: Canvas;
+  --hp-secondary: color-mix(in srgb, CanvasText 72%, Canvas);
+  --hp-border: color-mix(in srgb, CanvasText 18%, Canvas);
+  --hp-accent: CanvasText;
+}
+:root body {
+  box-sizing: border-box;
+  max-width: 29rem;
+  margin: clamp(12px, 7vh, 72px) auto;
+  padding: clamp(20px, 6vw, 32px);
+  background: var(--hp-surface);
+  border: 1px solid var(--pass-border);
+  border-radius: calc(var(--pass-radius) + 10px);
+  overflow-wrap: anywhere;
+}
+.pass-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 24px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.pass-brand svg { color: var(--hp-accent, currentColor); }
+:root h1 {
+  margin: 0 0 8px;
+  font-size: clamp(24px, 6vw, 28px);
+  line-height: 1.18;
+  letter-spacing: -.03em;
+}
+:root p { font-size: 15px; margin: 10px 0 18px; }
+:root p:empty { display: none; }
+:root button {
+  margin: 10px 0;
+  padding: 12px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+}
+:root :is(button.secondary, #cancel, input) { border: 1px solid var(--pass-border); }
+:root :is(#confirmSwitch, #confirmSignOut, #confirmNo, #cancel, #cancelLogin) {
+  border-color: transparent;
+  margin: 2px 0;
+  font-size: 14px;
+}
+:root :is(#statusLine, #origin) {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+#otherWays, #diagnostics, #confirmBox { border-top: 1px solid var(--pass-border); }
+#confirmBox { padding-top: 6px; }
+summary { font-size: 14px; }
+#confirmScopes label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 15px;
+  cursor: pointer;
+}
+#confirmScopes input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
+}
+#confirmScopes p { margin: 16px 0 8px; }
+#confirmScopes > div > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 20px;
+}
+#confirmScopes button { margin: 0; padding: 6px 1px; font-size: 14px; }
+@media (hover: hover) {
+  button:enabled:hover, summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+@media (max-width: 510px) {
+  :root body { margin: 0 auto; max-width: none; min-height: 100dvh; border: 0; border-radius: 0; }
+}

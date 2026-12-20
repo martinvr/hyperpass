@@ -19,7 +19,7 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
  padding:14px;margin:12px 0;text-align:center}
 #recovery b{font-size:20px;letter-spacing:2px;color:#ffd23f}
 .warn{color:#ff5d73}
-body.account-choice {max-width:26rem;margin:0 auto;padding:clamp(20px,7vw,36px);line-height:1.45}
+
 .account-choice h1 {text-transform:none;margin:0 0 .4rem}
 .account-choice #statusLine,.account-choice #startTitle,.account-choice #diagnostics,
 .account-choice p:empty {display:none}
@@ -29,6 +29,10 @@ body.account-choice {max-width:26rem;margin:0 auto;padding:clamp(20px,7vw,36px);
 </style>
 <link rel="stylesheet" href="theme.css">
 <script src="theme.js"></script></head><body>
+<header class="pass-brand">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="8" cy="8" r="4"/><path d="M2 20v-1a6 6 0 0 1 10-4.47M19 14v7m0-3h2"/><circle cx="19" cy="11" r="3"/>
+</svg>Hyperpass</header>
 <h1 id="authHeadline">New <span>Hypersnap</span> account</h1>
 <p id="authIntro">This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.</p>
 
@@ -148,7 +152,7 @@ The passphrase is never sent to the server.</p>
 <p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code. It is the only other way
 into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
-<div id="confirmBox" style="display:none;background:var(--hp-surface,#141a30);color:var(--hp-fg,#eef1ff);border:2px solid var(--hp-border,#ffd23f);border-radius:var(--hp-radius,10px);padding:14px;margin:12px 0">
+<div id="confirmBox" style="display:none">
 <p id="confirmText" style="white-space:pre-wrap"></p>
 <div id="confirmScopes"></div>
 <button id="confirmYes">Yes, do it</button>
@@ -493,12 +497,8 @@ function askScopeConsent(app, scopes, labels) {
     }
     const checks = scopes.map(scope => {
       const row = document.createElement("label");
-      row.style.cssText = "display:flex;gap:10px;align-items:center;" +
-        "padding:10px 12px;margin:8px 0;background:var(--hp-surface,#0b0e1a);" +
-        "color:var(--hp-fg,#eef1ff);border:2px solid var(--hp-border,#2a3460);border-radius:var(--hp-radius,10px);cursor:pointer";
       const cb = document.createElement("input");
       cb.type = "checkbox"; cb.checked = true;
-      cb.style.cssText = "width:20px;height:20px;flex:none;accent-color:var(--hp-bg,#ffd23f)";
       const text = document.createElement("span");
       text.textContent = sdkReq.login && scope === "cast.publish"
         ? "Post messages I send (required)" : labels[scope] || scope;
@@ -511,12 +511,10 @@ function askScopeConsent(app, scopes, labels) {
       const dur = document.createElement("div");
       dur.innerHTML = "<p><b>Allow access for</b></p>";
       const row = document.createElement("div");
-      row.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px;margin:8px 0";
       for (const days of [1, 7, 30, 90]) {
         const b = document.createElement("button");
         b.type = "button"; b.textContent = days === 1 ? "1 day" : days + " days";
         b.className = days === chosenDays ? "" : "secondary";
-        b.style.cssText = "width:auto;margin:0;padding:10px";
         b.onclick = () => { chosenDays = days;
           [...row.children].forEach(x => x.className = "secondary"); b.className = ""; };
         row.appendChild(b);
