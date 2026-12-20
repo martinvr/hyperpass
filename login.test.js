@@ -267,3 +267,46 @@ test('reuses live combined grants and rejects revoked or mismatched keys', async
   context.sdkGranted = () => false;
   assert.equal(await context.vaultSigner('rooms', 'profile.update'), null);
 });
+
+test('fresh Rooms login registers only the approved app key and reuses it on return', async () => {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const fragment = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const storage = new Map();
+  const added = [];
+  const ctx = {
+    sdkReq: { app: 'rooms', type: 'identity.read', login: true, offerProfile: true, scopes: ['cast.publish'] },
+    window: { opener: {} }, SDK_IFRAME: false, AbortSignal,
+    A: { dec: new TextDecoder(), hex: x => x, unhex: x => x, rand: () => 'app-seed', signerKeys: () => ({ pub }) },
+    document: { referrer: 'https://rooms.onchain.cooking/' }, URL,
+    localStorage: {
+      get length() { return storage.size; }, key: i => [...storage.keys()][i],
+      getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+    },
+    ensureDeviceSigner: () => { throw new Error('unexpected device key'); },
+    sdkGrantKey: (_, scope) => scope, sdkGranted: (_, scope) => !!JSON.parse(storage.get('hp-grants') || '{}')[scope],
+    askScopeConsent: (_, scopes) => ({ scopes, days: 30 }), loginStatus() {}, log() {},
+    nodeProfile: async () => ({}), submitPostingKey: key => added.push(key),
+    relay: async () => ({ signers: added.map(key => ({ key: key.signerPub })) }),
+    sdkReply: (result, error) => { assert.ifError(error); return result; },
+  };
+  vm.runInNewContext([
+    fragment('function loginBrand()', 'function loginProof('),
+    fragment('function callerOrigin()', 'async function sdkApprove('),
+    fragment('function usesScopedSession()', 'function setSession('),
+    fragment('async function sessionFromBundle(', '$("create").onclick'),
+    fragment('async function handleSdkReqInner()', '  if (sdkReq.type === "rooms.signCast") {\n    const origin') + '}',
+  ].join('\n'), ctx);
+  const bytes = Buffer.from(JSON.stringify({ custodyPriv: 'secret' }));
+  ctx.session = await ctx.sessionFromBundle(bytes, { fid, custody: 'owner' });
+  assert.equal(ctx.session.signerSeed, null);
+  const record = ctx.sessionRecord(ctx.session);
+  assert.deepEqual(Object.keys(record).sort(), ['appOnly', 'custody', 'exp', 'fid']);
+  for (let visit = 0; visit < 2; visit++) {
+    const result = await ctx.handleSdkReqInner();
+    assert.equal(result.appSigner.pub, pub);
+    assert.deepEqual(added.map(key => Array.from(key.scopes)), [[1, 11]]);
+  }
+  ctx.sdkReq = null;
+  ctx.ensureDeviceSigner = () => 'standalone';
+  assert.equal(await ctx.sessionFromBundle(bytes, { fid, custody: 'owner' }), 'standalone');
+});

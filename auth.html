@@ -705,7 +705,7 @@ async function handleSdkReqInner() {
     if (chosen.length) {
       const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
       const chosenKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + chosenTypes.join(",");
-      // A restored tab only has the posting key. Unlock the same custody account for this login.
+      // A restored tab has no custody secret. Unlock the same custody account for this login.
       if (sdkReq.login && !session.custodyPriv) {
         const { custody, fid } = session;
         if (!await requireCustody() || session.custody !== custody || Number(session.fid) !== Number(fid))
@@ -987,14 +987,30 @@ async function refreshProfile() {
   showStep();
   applyPendingCast();
 }
+function usesScopedSession() {
+  const brand = loginBrand();
+  return Boolean(brand && sdkReq?.app === brand.toLowerCase() &&
+    (sdkReq.login || ["rooms.resume", "vibeshift.session", "rooms.identity", "rooms.signCast",
+      "cast.publish", "profile.update", "profile.read"].includes(sdkReq.type)));
+}
+
+// The vault verifies its own origin-bound signer on every write. No device key
+// or custody secret is needed in the saved session for a scoped app.
+function scopedSession(account) {
+  return { ...account, appOnly: true, signerSeed: null, signerPub: null };
+}
+
+function sessionRecord(s) {
+  const identity = { custody: s.custody, fid: s.fid || null, exp: Date.now() + 7 * 86400000 };
+  if (s.appOnly) return { ...identity, appOnly: true };
+  return { ...identity, signerSeed: A.hex(s.signerSeed), signerPub: A.hex(s.signerPub) };
+}
+
 function setSession(s, how) {
   session = s;
   if (s) choosingDifferentAccount = false;
   try {
-    if (s) localStorage.setItem("hs-session", JSON.stringify({
-      signerSeed: A.hex(s.signerSeed),
-      custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null,
-      exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
+    if (s) localStorage.setItem("hs-session", JSON.stringify(sessionRecord(s)));
     else localStorage.removeItem("hs-session");
   } catch (e) {}
   if (!s) profileDone = false;
@@ -1014,9 +1030,9 @@ function setSession(s, how) {
   if (s) {
     log("unlocked via " + how);
     log("custody " + s.custody);
-    log("signer  " + A.hex(s.signerPub));
+    if (!s.appOnly) log("signer  " + A.hex(s.signerPub));
     log("fid     " + (s.fid || "pending registration"));
-    if (window.opener) window.opener.postMessage(
+    if (!s.appOnly && window.opener) window.opener.postMessage(
       { type: "hs-auth-session", custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null },
       ALLOWED_ORIGINS[0]);
   }
@@ -1137,6 +1153,7 @@ async function sessionFromBundle(plain, meta) {
            custody: meta.custody,
            signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
            fid: meta.fid || null, legacyBundle: !!j.signerSeed };
+  if (s.fid && usesScopedSession()) return scopedSession(s);
   return ensureDeviceSigner(s);
 }
 
@@ -1235,7 +1252,7 @@ async function unlockWithPasskey(onlyCredentialId) {
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
     const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
-    if (unlocked.legacyBundle) {
+    if (!unlocked.appOnly && unlocked.legacyBundle) {
       const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy);
       rec.v = 2;
       rec.prfSealed = await A.seal(key, v2.plain, "custody:" + rec.custody);
@@ -1243,7 +1260,7 @@ async function unlockWithPasskey(onlyCredentialId) {
       log("bundle migrated to v2 custody-only; legacy shared signer still active until revoked in Settings");
     }
     setSession(unlocked, "passkey");
-    uploadBundle(rec); // keep relay copy current so incognito discovery works
+    if (!unlocked.appOnly) uploadBundle(rec);
     return true;
   } catch (e) {
     $("createStatus").textContent = "";
@@ -1437,8 +1454,14 @@ $("register").onclick = async () => {
       if (!fid) throw new Error("FID not assigned within 90s; press Register again to resume");
     }
     log("*** FID " + fid + " ***");
-    $("registrationStatus").textContent = "FID " + fid + " is registered. Confirming your device key…";
+    $("registrationStatus").textContent = "FID " + fid + " is registered. Finishing setup…";
     const rec = load(); if (rec) { rec.fid = fid; save(rec); await uploadBundle(rec); }
+    // The creation key authenticated the encrypted backup. Only register the
+    // approved app signer for Rooms and Vibeshift, even on first signup.
+    if (usesScopedSession()) {
+      setSession(scopedSession({ ...session, fid }), "registration");
+      return;
+    }
     log("adding signer via gasless KEY_ADD...");
     const ka = await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
       signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
@@ -1975,7 +1998,7 @@ window.addEventListener("message", async e => {
   if (!ALLOWED_ORIGINS.includes(e.origin)) return;
   const d = e.data || {};
   if (d.type === "hs-sign-request") {
-    if (!session) return e.source.postMessage(
+    if (!session?.signerSeed) return e.source.postMessage(
       { type: "hs-sign-result", id: d.id, error: "locked" }, e.origin);
     if (!(await askConfirm("Sign this action as your Hypersnap signer?\n\n" + d.message)))
       return e.source.postMessage(
@@ -2075,10 +2098,14 @@ try {
     choosingDifferentAccount = true;
   } else if (saved && saved.exp > Date.now() &&
       (!bundleRec || bundleRec.custody === saved.custody)) {
-    setSession({ custodyPriv: null,
-      signerSeed: A.unhex(saved.signerSeed), custody: saved.custody,
-      signerPub: A.unhex(saved.signerPub), fid: saved.fid }, "restore");
-    log("session restored, no passkey needed");
+    if (saved.appOnly) {
+      if (usesScopedSession()) setSession(scopedSession({ custody: saved.custody, fid: saved.fid }), "restore");
+    } else {
+      setSession({ custodyPriv: null,
+        signerSeed: A.unhex(saved.signerSeed), custody: saved.custody,
+        signerPub: A.unhex(saved.signerPub), fid: saved.fid }, "restore");
+      log("session restored, no passkey needed");
+    }
   } else if (saved) localStorage.removeItem("hs-session");
 } catch (e) {}
 handleSdkReq();
