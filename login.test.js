@@ -284,7 +284,7 @@ test('fresh Rooms login registers only the approved app key and reuses it on ret
     },
     ensureDeviceSigner: () => { throw new Error('unexpected device key'); },
     sdkGrantKey: (_, scope) => scope, sdkGranted: (_, scope) => !!JSON.parse(storage.get('hp-grants') || '{}')[scope],
-    askScopeConsent: (_, scopes) => ({ scopes, days: 30 }), loginStatus() {}, log() {},
+    askScopeConsent: (_, scopes) => ({ scopes, days: 90 }), loginStatus() {}, log() {},
     nodeProfile: async () => ({}), submitPostingKey: key => added.push(key),
     relay: async () => ({ signers: added.map(key => ({ key: key.signerPub })) }),
     sdkReply: (result, error) => { assert.ifError(error); return result; },
@@ -305,8 +305,34 @@ test('fresh Rooms login registers only the approved app key and reuses it on ret
     const result = await ctx.handleSdkReqInner();
     assert.equal(result.appSigner.pub, pub);
     assert.deepEqual(added.map(key => Array.from(key.scopes)), [[1, 11]]);
+    assert.equal(added[0].ttl, 90 * 86400);
   }
   ctx.sdkReq = null;
   ctx.ensureDeviceSigner = () => 'standalone';
   assert.equal(await ctx.sessionFromBundle(bytes, { fid, custody: 'owner' }), 'standalone');
+});
+
+test('profile and posting access defaults to 30 days and offers 90 days', async () => {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const source = html.slice(html.indexOf('function askScopeConsent('), html.indexOf('function isKeyRateLimit('));
+  const controls = {};
+  const buttons = [];
+  function element(tag) {
+    const el = { style: {}, children: [], appendChild(child) { this.children.push(child); }, scrollIntoView() {} };
+    if (tag === 'button') buttons.push(el);
+    return el;
+  }
+  const ctx = {
+    session: { fid }, sdkReq: { login: true }, loginBrand: () => 'Rooms', showStep() {},
+    document: { createElement: element }, $: id => controls[id] ??= element(),
+  };
+  vm.runInNewContext(source, ctx);
+  for (const days of [30, 90]) {
+    buttons.length = 0;
+    const consent = ctx.askScopeConsent('rooms', ['cast.publish'], {});
+    assert.deepEqual(buttons.map(b => b.textContent), ['1 day', '7 days', '30 days', '90 days']);
+    if (days === 90) buttons[3].onclick();
+    controls.confirmYes.onclick();
+    assert.equal((await consent).days, days);
+  }
 });

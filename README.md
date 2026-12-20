@@ -107,7 +107,7 @@ trusting an app with your identity: you still start each action in
 the app, Hyperpass just stops asking for your passkey for the actions
 you allow, from that app on that device and browser, until the time
 you choose ends. The app requests a ceiling; you can turn any scope
-off and dial the duration down to 1 or 7 days instead of 30. (Handing
+off and choose 1, 7, 30 (default), or 90 days. (Handing
 a key to an agent that acts while you are absent is a different grant,
 with stronger trust language; same signer mechanism underneath.)
 

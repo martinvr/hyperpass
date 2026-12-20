@@ -511,12 +511,12 @@ function askScopeConsent(app, scopes, labels) {
       const dur = document.createElement("div");
       dur.innerHTML = "<p><b>Allow access for</b></p>";
       const row = document.createElement("div");
-      row.style.cssText = "display:flex;gap:8px;margin:8px 0";
-      for (const days of [1, 7, 30]) {
+      row.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px;margin:8px 0";
+      for (const days of [1, 7, 30, 90]) {
         const b = document.createElement("button");
         b.type = "button"; b.textContent = days === 1 ? "1 day" : days + " days";
         b.className = days === chosenDays ? "" : "secondary";
-        b.style.cssText = "flex:1;width:auto;margin:0;padding:10px";
+        b.style.cssText = "width:auto;margin:0;padding:10px";
         b.onclick = () => { chosenDays = days;
           [...row.children].forEach(x => x.className = "secondary"); b.className = ""; };
         row.appendChild(b);
