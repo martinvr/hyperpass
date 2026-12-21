@@ -27,7 +27,7 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 .account-choice #authIntro {margin:0 0 1.2rem}
 .account-choice summary {padding:.6rem 0}
 </style>
-<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="theme.css?v=a414ed8bd6e1">
 <script src="theme.js"></script></head><body>
 <header class="pass-brand">
 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -43,6 +43,7 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <div id="accountSwitch"></div>
 <button id="unlock">Continue with passkey</button>
 <button id="create" class="secondary">Create passkey + new account</button>
+<p id="passkeyError" role="alert"></p>
 <p id="createStatus" role="status"></p>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">If passkeys are unavailable here, open the app in Safari or Chrome.</p>
@@ -366,6 +367,7 @@ function returnToApp(target, brand, signedIn, error) {
     : error === "Posting key rejected"
       ? "The network rejected the posting key. Your account still exists. Do not create another account."
     : "Your account still exists" + (session?.fid ? " (FID " + session.fid + ")" : "") + ". Return to " + brand + " and continue with the same passkey. Do not create another account.");
+  if (!signedIn) $("statusLine").setAttribute("role", "alert");
   const button = $("returnToApp");
   button.textContent = "Return to " + brand;
   button.style.display = "block";
@@ -893,6 +895,7 @@ async function handleSdkReqInner() {
   return sdkReply(null, "unknown request type");
 }
 function showStep() {
+  $("passkeyError").textContent = "";
   const accountMode = location.hash.includes("account=1");
   const stage = session && !session.fid ? "stepRegister"
     : sdkStage === "consent" ? "none"
@@ -1164,6 +1167,7 @@ async function sessionFromBundle(plain, meta) {
 }
 
 $("create").onclick = async () => {
+  $("passkeyError").textContent = "";
   if (!originGuard()) return;
   try {
     if (load() && !(await askConfirm("A bundle already exists here. Replace it? The old keys are gone."))) return;
@@ -1213,7 +1217,8 @@ $("create").onclick = async () => {
     await uploadBundle(rec);
     $("createStatus").textContent = "";
   } catch (e) {
-    $("createStatus").textContent = e.name === "NotAllowedError" || e.name === "AbortError"
+    $("createStatus").textContent = "";
+    $("passkeyError").textContent = e.name === "NotAllowedError" || e.name === "AbortError"
       ? "Passkey setup was cancelled or timed out. No FID was registered. Try again in your browser and confirm each prompt."
       : "Could not finish passkey setup. " + e.message;
   } finally {
@@ -1230,6 +1235,7 @@ async function resolveFid(rec) {
   return rec;
 }
 async function unlockWithPasskey(onlyCredentialId) {
+  $("passkeyError").textContent = "";
   if (!originGuard()) return;
   try {
     let rec = load();
@@ -1240,7 +1246,7 @@ async function unlockWithPasskey(onlyCredentialId) {
     if (!prf) {
       if (sdkReq) sdkStage = "account-options";
       showStep();
-      $("startHint").textContent = "This provider could not unlock the backup. Open account recovery below.";
+      $("passkeyError").textContent = "This provider could not unlock the backup. Open account recovery below.";
       return false;
     }
     if (!rec || rec.credentialId !== credentialId) {
@@ -1250,7 +1256,7 @@ async function unlockWithPasskey(onlyCredentialId) {
     }
     if (!rec.prfSealed) {
       log("this bundle has no PRF seal. Use your passphrase or recovery code.");
-      $("startHint").textContent =
+      $("passkeyError").textContent =
         "This passkey cannot unlock the account (no PRF support). " +
         "Use your passphrase or recovery code below.";
       return false;
@@ -1273,7 +1279,7 @@ async function unlockWithPasskey(onlyCredentialId) {
     log("passkey cancelled or failed. Create a new account, use a recovery code, or try again.");
     if (sdkReq) sdkStage = "account-options";
     showPanel("stepStart"); showStep();
-    $("startHint").textContent =
+    $("passkeyError").textContent =
       "Couldn’t sign in. Try your account passkey again or open account recovery below.";
     $("stranded").style.display = "block";
     if (sdkReq && sdkReq.app) $("copyAppLink").textContent =
@@ -1434,6 +1440,7 @@ $("register").onclick = async () => {
       "?\n\nOne FID per custody address, no rotation in the current release. " +
       "This is the identity your passkey bundle controls."))) return;
   $("register").disabled = true;
+  $("registrationStatus").setAttribute("role", "status");
   $("registrationStatus").textContent = "Registering your account. Keep this page open while the proof of work runs.";
   try {
     let fid = null;
@@ -1487,6 +1494,7 @@ $("register").onclick = async () => {
       await $("reseal").onclick();
     }
   } catch (e) {
+    $("registrationStatus").setAttribute("role", "alert");
     $("registrationStatus").textContent = "Registration could not finish. " + e.message + " Keep this passkey and retry registration.";
     $("register").disabled = !(session && !session.fid);
   }

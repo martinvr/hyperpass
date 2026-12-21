@@ -127,3 +127,31 @@ summary { font-size: 14px; }
 @media (max-width: 510px) {
   :root body { margin: 0 auto; max-width: none; min-height: 100dvh; border: 0; border-radius: 0; }
 }
+
+:root :is(p, #statusLine)[role="alert"]:not(:empty) {
+  --error-mark: #dc4545;
+  display: block;
+  width: auto;
+  margin: 16px 0;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--error-mark) 10%, var(--hp-surface));
+  color: var(--hp-fg);
+  border: 1px solid color-mix(in srgb, var(--error-mark) 60%, var(--hp-surface));
+  border-inline-start: 4px solid var(--error-mark);
+  border-radius: var(--pass-radius);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+:root :is(p, #statusLine)[role="alert"]:not(:empty)::before {
+  content: "!";
+  display: inline-grid;
+  place-items: center;
+  width: 1.2em;
+  height: 1.2em;
+  margin-inline-end: .5em;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-weight: 800;
+  line-height: 1;
+}

@@ -120,14 +120,19 @@ function start() {
   }[action];
   button.disabled = false;
   document.getElementById("cancel").onclick = () => send({ error: "Cancelled." });
+  const alert = document.getElementById("status");
   button.onclick = async () => {
+    alert.textContent = "";
     button.disabled = true;
     try {
       const signer = action === "enroll" ? await enroll(fid) : await restore(fid, action === "resume" ? pendingKey : undefined);
       send({ signer });
     } catch (error) {
-      document.getElementById("status").textContent = error instanceof DOMException
-        ? "Passkey cancelled or unavailable. Check your provider and try again." : error.message;
+      alert.textContent = error instanceof DOMException
+        ? action === "enroll"
+          ? "Passkey setup didn’t finish. Select Continue and confirm the request in your passkey app."
+          : "Couldn’t unlock your passkey. Select Continue and choose the Wallet FID passkey you saved for this account."
+        : error.message || "Couldn’t complete the request. Please try again.";
       button.disabled = false;
     }
   };
