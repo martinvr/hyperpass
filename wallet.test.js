@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { enroll, restore } = require('./wallet.js');
+const { enroll, restore, walletCredentials } = require('./wallet.js');
 
 function vault(t) {
   const credential = { rawId: crypto.getRandomValues(new Uint8Array(32)) };
@@ -123,7 +123,7 @@ test('limits the picker to the enrolled credential for the requested FID, with a
   await enroll(42);
   const credential = await create.mock.calls[0].result;
   assert.equal(hints.size, 1);
-  assert.equal([...hints.values()][0], Buffer.from(credential.rawId).toString('base64url'));
+  assert.deepEqual(walletCredentials(42)[0].rawId, credential.rawId);
   await restore(42);
   const allowed = () => get.mock.calls.at(-1).arguments[0].publicKey.allowCredentials;
   assert.deepEqual(allowed(), [{ type: 'public-key', id: credential.rawId }]);
@@ -136,6 +136,19 @@ test('limits the picker to the enrolled credential for the requested FID, with a
   assert.equal(allowed(), undefined);
   await restore(42);
   assert.deepEqual(allowed()[0].id, credential.rawId);
+  const first = walletCredentials(42)[0];
+  const secondId = crypto.getRandomValues(new Uint8Array(32));
+  credential.rawId = secondId;
+  await enroll(42, 'alice');
+  const second = walletCredentials(42)[0];
+  assert.match(second.name, /^@alice · Wallet FID 42 · [a-f0-9]{6}$/);
+  assert.equal(create.mock.calls.at(-1).arguments[0].publicKey.user.name, second.name);
+  assert.deepEqual(walletCredentials(42)[1], first);
+  assert.notEqual(first.publicKey, second.publicKey);
+  assert.deepEqual(walletCredentials(43), []);
+  await restore(42);
+  assert.equal(walletCredentials(42).length, 2);
+  assert.equal(walletCredentials(42)[0].name, second.name);
 });
 
 test('distinguishes an unmatched passkey from an unavailable relay', async t => {

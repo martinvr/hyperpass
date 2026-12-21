@@ -11,26 +11,41 @@ const validFid = fid => Number.isSafeInteger(fid) && fid > 0;
 const label = (id, fid, pub) => utf8([domain, id, fid, pub, "cast.publish"].join("\n"));
 
 // This local hint only narrows the browser picker. It never authenticates the account.
-function walletCredential(fid) {
-  if (!validFid(fid)) return;
+function walletCredentials(fid) {
+  if (!validFid(fid)) return [];
   try {
     const saved = localStorage.getItem(domain + ":credential:" + fid);
-    if (saved && /^[a-zA-Z0-9_-]{1,1364}$/.test(saved)) return bytes(saved);
-  } catch { /* Storage can be disabled. Keep the system picker available. */ }
+    if (!saved) return [];
+    // Older versions remembered a single raw credential ID.
+    const items = saved.startsWith("[") ? JSON.parse(saved) : [{ id: saved }];
+    return items.filter(item => typeof item?.id === "string" && /^[a-zA-Z0-9_-]{1,1364}$/.test(item.id))
+      .map(item => ({ ...item, rawId: bytes(item.id) }));
+  } catch { return []; }
 }
 
-function rememberCredential(fid, rawId) {
-  try { localStorage.setItem(domain + ":credential:" + fid, b64(rawId)); }
+function rememberCredential(signer, rawId, name) {
+  const { fid, publicKey } = signer;
+  const id = b64(rawId);
+  const known = walletCredentials(fid);
+  const previous = known.find(item => item.id === id);
+  const entry = { id, publicKey, name: name || previous?.name || "Wallet FID " + fid };
+  const others = known.filter(item => item.id !== id).map(({ id, publicKey, name }) => ({ id, publicKey, name }));
+  try { localStorage.setItem(domain + ":credential:" + fid, JSON.stringify([entry, ...others])); }
   catch { /* The wallet backup works without local storage. */ }
 }
 
-async function passkey({ createFor, credentialId }) {
+function walletName(fid, username) {
+  const handle = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/.test(username || "") ? "@" + username + " · " : "";
+  return handle + "Wallet FID " + fid + " · " + hex(random(3));
+}
+
+async function passkey({ name, credentialId }) {
   const evaluation = { eval: { first: await sha(utf8(domain)) } };
   let credential;
-  if (createFor) {
+  if (name) {
     credential = await navigator.credentials.create({ publicKey: {
       challenge: random(32), rp: { name: "Rooms and Vibeshift" },
-      user: { id: random(32), name: "Wallet FID " + createFor, displayName: "Wallet FID " + createFor },
+      user: { id: random(32), name, displayName: name },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       extensions: { prf: evaluation },
@@ -64,8 +79,9 @@ async function unwrap({ id, key }, record) {
   return { fid, publicKey: "0x" + signerPub, privateKey };
 }
 
-async function enroll(fid) {
-  const vault = await passkey({ createFor: fid });
+async function enroll(fid, username) {
+  const name = walletName(fid, username);
+  const vault = await passkey({ name });
   const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
   const signerPub = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
   const iv = random(12);
@@ -83,11 +99,11 @@ async function enroll(fid) {
     method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ recJson, sig }),
   });
   if (!response.ok || (await response.json()).stored !== vault.id) throw new Error("Backup failed. No signer was approved.");
-  rememberCredential(fid, vault.rawId);
+  rememberCredential(signer, vault.rawId, name);
   return signer;
 }
 
-async function restore(expectedFid, pendingKey, credentialId = walletCredential(expectedFid)) {
+async function restore(expectedFid, pendingKey, credentialId = walletCredentials(expectedFid)[0]?.rawId) {
   const vault = await passkey({ credentialId });
   const response = await fetch("/api/bundle/" + vault.id, { cache: "no-store" });
   if (response.status === 404) {
@@ -108,7 +124,7 @@ async function restore(expectedFid, pendingKey, credentialId = walletCredential(
   if (!match || match.scopes?.length !== 1 || match.scopes[0] !== 1 ||
       (match.expiresAt && match.expiresAt * 1000 <= Date.now()))
     throw new Error("This posting key is inactive or has unexpected permissions. Use your wallet.");
-  rememberCredential(signer.fid, vault.rawId);
+  rememberCredential(signer, vault.rawId);
   return signer;
 }
 
@@ -143,15 +159,22 @@ function start() {
   document.getElementById("cancel").onclick = () => send({ error: "Cancelled." });
   const alert = document.getElementById("status");
   const other = document.getElementById("other");
-  const saved = action === "enroll" ? undefined : walletCredential(fid);
-  other.hidden = !saved;
-  button.onclick = () => proceed(saved);
+  const saved = action === "enroll" ? [] : walletCredentials(fid)
+    .filter(item => action !== "resume" || item.publicKey === pendingKey);
+  const picker = document.getElementById("credentials");
+  saved.forEach(({ name, publicKey }, index) => {
+    const title = name || "Wallet FID " + fid;
+    picker.add(new Option(publicKey ? title + " · key …" + publicKey.slice(-6) : title, String(index)));
+  });
+  document.getElementById("remembered").hidden = !saved.length;
+  other.hidden = !saved.length;
+  button.onclick = () => proceed(saved[picker.selectedIndex]?.rawId ?? null);
   other.onclick = () => proceed(null);
   async function proceed(credentialId) {
     alert.textContent = "";
-    other.disabled = button.disabled = true;
+    picker.disabled = other.disabled = button.disabled = true;
     try {
-      const signer = action === "enroll" ? await enroll(fid) : await restore(fid, action === "resume" ? pendingKey : undefined, credentialId);
+      const signer = action === "enroll" ? await enroll(fid, params.get("username")) : await restore(fid, action === "resume" ? pendingKey : undefined, credentialId);
       send({ signer });
     } catch (error) {
       alert.textContent = error instanceof DOMException
@@ -159,9 +182,9 @@ function start() {
           ? "Passkey setup didn’t finish. Select Continue and confirm the request in your passkey app."
           : "Couldn’t unlock your passkey. Select Continue and choose the Wallet FID passkey you saved for this account."
         : error.message || "Couldn’t complete the request. Please try again.";
-      other.disabled = button.disabled = false;
+      picker.disabled = other.disabled = button.disabled = false;
     }
   }
 }
-if (typeof module !== "undefined") module.exports = { enroll, restore, unwrap };
+if (typeof module !== "undefined") module.exports = { enroll, restore, unwrap, walletCredentials };
 else start();

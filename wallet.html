@@ -9,13 +9,14 @@
 :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif }
 body { margin: auto; padding: 2rem 1.25rem; max-width: 28rem }
 h1 { font-size: 1.45rem; line-height: 1.2 }
+select { display: block; width: 100%; padding: .6rem; font: inherit; background: var(--hp-surface); color: var(--hp-fg); border: 1px solid var(--pass-border); border-radius: var(--pass-radius) }
 button { font: inherit; padding: .8rem 1rem; width: 100%; margin-top: .6rem; border: 1px solid; border-radius: .6rem; cursor: pointer }
 #proceed { background: CanvasText; color: Canvas; font-weight: 600 }
 #origin { word-break: break-all; font-weight: 600 }
 </style>
 <link rel="stylesheet" href="theme.css?v=a414ed8bd6e1">
 <script src="theme.js"></script>
-<script defer src="wallet.js?v=ca9e561fc532"></script>
+<script defer src="wallet.js?v=96a8d454e4da"></script>
 </head>
 <body>
 <header class="pass-brand">
@@ -27,6 +28,8 @@ button { font: inherit; padding: .8rem 1rem; width: 100%; margin-top: .6rem; bor
 <h1 id="title">Wallet account</h1>
 <p id="detail"></p>
 <p>The app can use the unlocked key to sign in and post as you. Your wallet and its funds stay separate. Only continue on a device you trust.</p>
+<label id="remembered" hidden>Passkeys used in this browser
+<select id="credentials"></select></label>
 <p id="status" role="alert"></p>
 <button id="proceed" disabled>Continue</button>
 <button id="other" class="secondary" hidden>Choose another passkey</button>
