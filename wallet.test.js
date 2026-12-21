@@ -106,3 +106,41 @@ test('only the exact pending key can resume setup without registration', async t
   await assert.rejects(restore(43, key.publicKey), /another account/);
   assert.equal((await restore(42, key.publicKey)).publicKey, key.publicKey);
 });
+
+test('limits the picker to the enrolled credential for the requested FID, with an explicit alternative', async t => {
+  const hints = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => hints.get(key), setItem: (key, value) => hints.set(key, value),
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  vault(t);
+  const create = t.mock.method(navigator.credentials, 'create');
+  const get = t.mock.method(navigator.credentials, 'get');
+  await enroll(42);
+  const credential = await create.mock.calls[0].result;
+  assert.equal(hints.size, 1);
+  assert.equal([...hints.values()][0], Buffer.from(credential.rawId).toString('base64url'));
+  await restore(42);
+  const allowed = () => get.mock.calls.at(-1).arguments[0].publicKey.allowCredentials;
+  assert.deepEqual(allowed(), [{ type: 'public-key', id: credential.rawId }]);
+  await assert.rejects(restore(43), /another account/);
+  assert.equal(allowed(), undefined);
+  await restore(42, undefined, null);
+  assert.equal(allowed(), undefined);
+  hints.clear();
+  await restore(42);
+  assert.equal(allowed(), undefined);
+  await restore(42);
+  assert.deepEqual(allowed()[0].id, credential.rawId);
+});
+
+test('distinguishes an unmatched passkey from an unavailable relay', async t => {
+  vault(t);
+  await assert.rejects(restore(230238), /Wallet FID 230238/);
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  await assert.rejects(restore(230238), /backup service/);
+});
