@@ -16,7 +16,7 @@ button { font: inherit; padding: .8rem 1rem; width: 100%; margin-top: .6rem; bor
 </style>
 <link rel="stylesheet" href="theme.css?v=a414ed8bd6e1">
 <script src="theme.js"></script>
-<script defer src="wallet.js?v=96a8d454e4da"></script>
+<script defer src="wallet.js?v=1d5ffc8bcbcf"></script>
 </head>
 <body>
 <header class="pass-brand">
@@ -32,6 +32,7 @@ button { font: inherit; padding: .8rem 1rem; width: 100%; margin-top: .6rem; bor
 <select id="credentials"></select></label>
 <p id="status" role="alert"></p>
 <button id="proceed" disabled>Continue</button>
+<button id="retry" class="secondary" hidden>Retry this passkey</button>
 <button id="other" class="secondary" hidden>Choose another passkey</button>
 <button id="cancel">Cancel</button>
 </main>

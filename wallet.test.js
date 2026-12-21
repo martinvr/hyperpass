@@ -157,3 +157,23 @@ test('distinguishes an unmatched passkey from an unavailable relay', async t => 
   fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   await assert.rejects(restore(230238), /backup service/);
 });
+
+test('enrollment uses the same unlock result as sign-in even when creation returns different PRF data', async t => {
+  vault(t);
+  const create = navigator.credentials.create;
+  t.mock.method(navigator.credentials, 'create', async options => {
+    const credential = await create(options);
+    return { ...credential, getClientExtensionResults: () => ({ prf: { results: { first: new Uint8Array(32) } } }) };
+  });
+  const get = t.mock.method(navigator.credentials, 'get');
+  const signer = await enroll(230238);
+  assert.equal(get.mock.calls[0].arguments[0].publicKey.allowCredentials.length, 1);
+  assert.equal((await restore(230238)).publicKey, signer.publicKey);
+});
+
+test('refuses to upload a backup when the provider switches credentials during setup', async t => {
+  const { records } = vault(t);
+  t.mock.method(navigator.credentials, 'get', async () => ({ rawId: new Uint8Array(32) }));
+  await assert.rejects(enroll(230238), /requested passkey/);
+  assert.equal(records.size, 0);
+});

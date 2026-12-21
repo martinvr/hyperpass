@@ -51,15 +51,14 @@ async function passkey({ name, credentialId }) {
       extensions: { prf: evaluation },
     } });
   }
-  let secret = credential?.getClientExtensionResults().prf?.results?.first;
-  if (!secret) {
-    const allowed = credential?.rawId ?? credentialId;
-    credential = await navigator.credentials.get({ publicKey: {
-      challenge: random(32), userVerification: "required", extensions: { prf: evaluation },
-      ...(allowed && { allowCredentials: [{ type: "public-key", id: allowed }] }),
-    } });
-    secret = credential.getClientExtensionResults().prf?.results?.first;
-  }
+  // Derive the backup from the same assertion ceremony used on return.
+  const allowed = credential?.rawId ?? credentialId;
+  credential = await navigator.credentials.get({ publicKey: {
+    challenge: random(32), userVerification: "required", extensions: { prf: evaluation },
+    ...(allowed && { allowCredentials: [{ type: "public-key", id: allowed }] }),
+  } });
+  if (allowed && b64(credential.rawId) !== b64(allowed)) throw new Error("The requested passkey was not returned.");
+  const secret = credential.getClientExtensionResults().prf?.results?.first;
   if (!secret) throw new Error("This passkey cannot protect a backup. Use a provider with PRF support.");
   const base = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey", "deriveBits"]);
   const params = { name: "HKDF", hash: "SHA-256", salt: credential.rawId };
@@ -103,13 +102,21 @@ async function enroll(fid, username) {
   return signer;
 }
 
+class MissingWalletBackup extends Error {
+  constructor(fid, rawId) {
+    const known = walletCredentials(fid).some(item => item.id === b64(rawId));
+    const label = fid ? "Wallet FID " + fid : "Wallet FID";
+    super(known
+      ? "No backup matched this saved passkey. The provider may have returned different recovery data. Try the original device and provider, or return to use your wallet."
+      : "No backup matched this passkey. Retry this credential or choose “" + label + "” from your original provider. You can also return and use your wallet.");
+    this.rawId = rawId;
+  }
+}
+
 async function restore(expectedFid, pendingKey, credentialId = walletCredentials(expectedFid)[0]?.rawId) {
   const vault = await passkey({ credentialId });
   const response = await fetch("/api/bundle/" + vault.id, { cache: "no-store" });
-  if (response.status === 404) {
-    const name = expectedFid ? "Wallet FID " + expectedFid : "Wallet FID";
-    throw new Error("No backup matched this passkey. Choose “" + name + "” in the passkey provider you used in Rooms Settings. To restore private chats, return to Rooms and choose Restore an inbox.");
-  }
+  if (response.status === 404) throw new MissingWalletBackup(expectedFid, vault.rawId);
   if (!response.ok) throw new Error("Couldn’t reach the wallet backup service. Try again later.");
   const record = await response.json();
   if (expectedFid && record.fid !== expectedFid) throw new Error("The passkey belongs to another account.");
@@ -151,14 +158,16 @@ function start() {
   }[action];
   document.getElementById("detail").textContent = {
     resume: "Unlock your existing backup for " + app + ". The app will receive the posting key and check whether wallet approval is still needed.",
-    enroll: "Choose a synced passkey provider with PRF support. This creates a separate encrypted posting key. You will approve it with your wallet back in " + app + ".",
+    enroll: "Create a passkey with a synced provider that supports PRF, then confirm it again to protect the posting key. You will approve it with your wallet back in " + app + ".",
     restore: "Choose “Wallet FID" + (fid ? " " + fid : "") + "” from Rooms Settings. This unlocks posting in " + app + ". Private inbox recovery needs your encrypted backup and recovery code.",
     revoke: "Choose the Wallet FID passkey to revoke. Every device using that key will lose its signing access.",
   }[action];
   button.disabled = false;
-  document.getElementById("cancel").onclick = () => send({ error: "Cancelled." });
+  const cancel = document.getElementById("cancel");
+  cancel.onclick = () => send({ error: "Cancelled." });
   const alert = document.getElementById("status");
   const other = document.getElementById("other");
+  const retry = document.getElementById("retry");
   const saved = action === "enroll" ? [] : walletCredentials(fid)
     .filter(item => action !== "resume" || item.publicKey === pendingKey);
   const picker = document.getElementById("credentials");
@@ -172,11 +181,19 @@ function start() {
   other.onclick = () => proceed(null);
   async function proceed(credentialId) {
     alert.textContent = "";
+    retry.hidden = true;
     picker.disabled = other.disabled = button.disabled = true;
     try {
       const signer = action === "enroll" ? await enroll(fid, params.get("username")) : await restore(fid, action === "resume" ? pendingKey : undefined, credentialId);
       send({ signer });
     } catch (error) {
+      if (error instanceof MissingWalletBackup) {
+        cancel.textContent = "Return to " + app;
+        if (!credentialId) {
+          retry.hidden = false;
+          retry.onclick = () => proceed(error.rawId);
+        }
+      }
       alert.textContent = error instanceof DOMException
         ? action === "enroll"
           ? "Passkey setup didn’t finish. Select Continue and confirm the request in your passkey app."
