@@ -80,7 +80,22 @@ async function unwrap({ id, key }, record) {
 
 async function enroll(fid, username) {
   const name = walletName(fid, username);
-  const vault = await passkey({ name });
+  return savePostingKey(fid, await passkey({ name }), name);
+}
+
+async function linkExisting(fid) {
+  const selected = await passkey({});
+  const response = await fetch("/api/bundle/" + selected.id, { cache: "no-store" });
+  if (response.ok) throw new Error("This passkey already has a backup. Return and check the existing passkey instead.");
+  if (response.status !== 404) throw new Error("Couldn’t check for an existing backup. Nothing was changed.");
+  // Confirm the provider can reproduce the lookup before offering a new key for approval.
+  const confirmed = await passkey({ credentialId: selected.rawId });
+  if (confirmed.id !== selected.id)
+    throw new Error("The provider returned inconsistent passkey data. Nothing was saved. Use your wallet instead.");
+  return savePostingKey(fid, confirmed);
+}
+
+async function savePostingKey(fid, vault, name) {
   const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
   const signerPub = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
   const iv = random(12);
@@ -108,7 +123,7 @@ class MissingWalletBackup extends Error {
     const label = fid ? "Wallet FID " + fid : "Wallet FID";
     super(known
       ? "No backup matched this saved passkey. The provider may have returned different recovery data. Try the original device and provider, or return to use your wallet."
-      : "No backup matched this passkey. Retry this credential or choose “" + label + "” from your original provider. You can also return and use your wallet.");
+      : "No backup matched this passkey. Choose “" + label + "” or use Link an existing passkey in Rooms Settings to approve it with your wallet.");
     this.rawId = rawId;
   }
 }
@@ -144,7 +159,7 @@ function start() {
   if (action === "resume" && !/^0x[0-9a-f]{64}$/.test(pendingKey)) return;
   const app = new Map([["https://rooms.onchain.cooking", "Rooms"], ["https://vibeshift.onchain.cooking", "Vibeshift"]]).get(origin);
   if (!app || !opener || top !== window || !/^[a-f0-9]{48}$/.test(id) ||
-      !["enroll", "restore", "revoke", "resume"].includes(action) || (action !== "restore" && !validFid(fid))) return;
+      !["enroll", "link", "restore", "revoke", "resume"].includes(action) || (action !== "restore" && !validFid(fid))) return;
   const button = document.getElementById("proceed");
   const send = result => {
     opener.postMessage({ type: "wallet-passkey", id, ...result }, origin);
@@ -153,11 +168,13 @@ function start() {
   document.getElementById("origin").textContent = origin;
   document.getElementById("title").textContent = {
     resume: "Resume setup for FID " + fid,
+    link: "Link a passkey to FID " + fid,
     enroll: "Create a passkey for FID " + fid, restore: "Sign in to " + app,
     revoke: "Revoke a shared key for FID " + fid,
   }[action];
   document.getElementById("detail").textContent = {
     resume: "Unlock your existing backup for " + app + ". The app will receive the posting key and check whether wallet approval is still needed.",
+    link: "Select your existing passkey and confirm it again. If it has no matching backup, a separate posting key will be created. Approve it with your wallet back in " + app + ". Your other keys stay active.",
     enroll: "Create a passkey with a synced provider that supports PRF, then confirm it again to protect the posting key. You will approve it with your wallet back in " + app + ".",
     restore: "Choose “Wallet FID" + (fid ? " " + fid : "") + "” from Rooms Settings. This unlocks posting in " + app + ". Private inbox recovery needs your encrypted backup and recovery code.",
     revoke: "Choose the Wallet FID passkey to revoke. Every device using that key will lose its signing access.",
@@ -168,7 +185,7 @@ function start() {
   const alert = document.getElementById("status");
   const other = document.getElementById("other");
   const retry = document.getElementById("retry");
-  const saved = action === "enroll" ? [] : walletCredentials(fid)
+  const saved = action === "enroll" || action === "link" ? [] : walletCredentials(fid)
     .filter(item => action !== "resume" || item.publicKey === pendingKey);
   const picker = document.getElementById("credentials");
   saved.forEach(({ name, publicKey }, index) => {
@@ -184,7 +201,9 @@ function start() {
     retry.hidden = true;
     picker.disabled = other.disabled = button.disabled = true;
     try {
-      const signer = action === "enroll" ? await enroll(fid, params.get("username")) : await restore(fid, action === "resume" ? pendingKey : undefined, credentialId);
+      const signer = action === "enroll" ? await enroll(fid, params.get("username"))
+        : action === "link" ? await linkExisting(fid)
+        : await restore(fid, action === "resume" ? pendingKey : undefined, credentialId);
       send({ signer });
     } catch (error) {
       if (error instanceof MissingWalletBackup) {
@@ -203,5 +222,5 @@ function start() {
     }
   }
 }
-if (typeof module !== "undefined") module.exports = { enroll, restore, unwrap, walletCredentials };
+if (typeof module !== "undefined") module.exports = { enroll, linkExisting, restore, unwrap, walletCredentials };
 else start();

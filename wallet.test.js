@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { enroll, restore, walletCredentials } = require('./wallet.js');
+const { enroll, linkExisting, restore, walletCredentials } = require('./wallet.js');
 
 function vault(t) {
   const credential = { rawId: crypto.getRandomValues(new Uint8Array(32)) };
@@ -175,5 +175,29 @@ test('refuses to upload a backup when the provider switches credentials during s
   const { records } = vault(t);
   t.mock.method(navigator.credentials, 'get', async () => ({ rawId: new Uint8Array(32) }));
   await assert.rejects(enroll(230238), /requested passkey/);
+  assert.equal(records.size, 0);
+});
+
+test('links a reproducible missing credential without creating a passkey or overwriting another backup', async t => {
+  const { records, state } = vault(t);
+  const create = t.mock.method(navigator.credentials, 'create');
+  const key = await linkExisting(42);
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal((await restore(42)).publicKey, key.publicKey);
+  await assert.rejects(linkExisting(43), /already has a backup/);
+  assert.equal(records.size, 1);
+  state({ key: 'other' });
+  await assert.rejects(restore(42), /inactive/);
+});
+
+test('refuses to link a credential whose two assertions differ', async t => {
+  const { records, setSecret } = vault(t);
+  const get = navigator.credentials.get;
+  let calls = 0;
+  t.mock.method(navigator.credentials, 'get', async input => {
+    if (++calls === 2) setSecret(new Uint8Array(32));
+    return get(input);
+  });
+  await assert.rejects(linkExisting(42), /inconsistent/);
   assert.equal(records.size, 0);
 });
