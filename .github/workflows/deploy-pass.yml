@@ -3,22 +3,6 @@ name: Deploy pass.onchain.cooking
 on:
   push:
     branches: [main]
-    paths:
-      - 'auth.html'
-      - 'wallet.html'
-      - 'index.html'
-      - 'hyperpass.js'
-      - 'wallet.js'
-      - 'rooms.js'
-      - 'hypersnap.js'
-      - 'auth-crypto.js'
-      - 'theme.js'
-      - 'theme.css'
-      - 'relay.py'
-      - 'proto_gen/**'
-      - 'Dockerfile'
-      - 'docker-compose.yml'
-      - '.github/workflows/deploy-pass.yml'
   workflow_dispatch:
 
 permissions:
@@ -40,14 +24,12 @@ jobs:
           NC2_SSH_USER: ${{ vars.NC2_SSH_USER }}
           NC2_SSH_KEY: ${{ secrets.NC2_SSH_KEY }}
           NC2_KNOWN_HOSTS: ${{ vars.NC2_KNOWN_HOSTS }}
-          PASS_DEPLOY_DIR: ${{ vars.PASS_DEPLOY_DIR }}
         run: |
           set -euo pipefail
           test -n "${NC2_SSH_HOST:?NC2_SSH_HOST var is not set}" \
             && test -n "${NC2_SSH_USER:?NC2_SSH_USER var is not set}" \
             && test -n "${NC2_SSH_KEY:?NC2_SSH_KEY secret is not set}" \
-            && test -n "${NC2_KNOWN_HOSTS:?NC2_KNOWN_HOSTS var is not set}" \
-            && test -n "${PASS_DEPLOY_DIR:?PASS_DEPLOY_DIR var is not set}"
+            && test -n "${NC2_KNOWN_HOSTS:?NC2_KNOWN_HOSTS var is not set}"
           umask 077
           printf '%s\n' "$NC2_SSH_KEY" > "$RUNNER_TEMP/nc2-key"
           printf '%s\n' "$NC2_KNOWN_HOSTS" > "$RUNNER_TEMP/nc2-known-hosts"
@@ -58,7 +40,7 @@ jobs:
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/nc2-known-hosts" \
             -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
             "$NC2_SSH_USER@$NC2_SSH_HOST" \
-            "set -euo pipefail; cd \"$PASS_DEPLOY_DIR\"; git pull --ff-only origin main; docker compose up -d --build; sleep 5; curl -fsS --max-time 10 http://127.0.0.1:4471/api/registration-info > /dev/null"
+            "deploy $GITHUB_SHA"
       - name: Check public pass origin
         run: |
           set -euo pipefail
