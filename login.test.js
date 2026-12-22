@@ -358,3 +358,91 @@ test('preparing a queued room message signs once and leaves submission to the ou
   assert.equal(result.signedCast, message);
   assert.equal(result.fid, fid);
 });
+
+async function accountUnlockFixture() {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const fragment = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const A = require('./auth-crypto.js');
+  const salt = A.rand(16), output = A.rand(32), rawId = A.rand(32), code = A.recoveryCode();
+  const plain = A.enc.encode('synthetic account');
+  const rec = { credentialId: A.b64(rawId), salt: A.b64(salt), custody: 'owner', fid,
+    prfSealed: await A.seal(await A.aesKeyFromSecret(output, salt, 'hs-auth-bundle-v1'), plain, 'custody:owner'),
+    recoverySealed: await A.seal(await A.aesKeyFromRecovery(code, salt), plain, 'custody:owner') };
+  const requests = [], reads = [], controls = {};
+  const $ = id => controls[id] ??= { style: {}, value: '' };
+  const state = { rawId, requests, reads, $, code, rec, output };
+  const context = {
+    A, $, location: new URL(origin), sdkReq: null, PRF_SALT: A.enc.encode('hypersnap-auth-prf-v1'),
+    navigator: { credentials: { get: async ({ publicKey }) => {
+      requests.push(publicKey);
+      return { rawId: state.rawId, getClientExtensionResults: () => ({ prf: { results: { first: state.result } } }) };
+    } } },
+    originGuard: () => true, load: () => state.local, save: value => { state.local = value; },
+    relay: async path => { reads.push(path); return rec; },
+    resolveFid: value => value, sessionFromBundle: bytes => A.dec.decode(bytes),
+    setSession: value => { state.session = value; },
+    log() {}, showStep() {}, showPanel() {}, uploadBundle() {},
+  };
+  vm.runInNewContext([
+    fragment('let choosingDifferentAccount', 'function readSdkReq('),
+    fragment('async function prfOutput(', 'async function bundleFromKeys('),
+    fragment('async function accountBundle(', 'function renderAccountSwitch('),
+    fragment('async function recoverAccount(', 'async function relay('),
+  ].join('\n'), context);
+  return state;
+}
+
+test('retries missing PRF only on request with the same credential, host, verification and salt', async () => {
+  const s = await accountUnlockFixture();
+  await s.$('unlock').onclick();
+  assert.equal(s.requests.length, 1);
+  assert.equal(s.requests[0].allowCredentials, undefined);
+  assert.equal(s.requests[0].hints, undefined);
+  assert.equal(s.reads.length, 0);
+  assert.equal(s.$('retryPrf').style.display, 'block');
+  s.result = s.output;
+  await s.$('retryPrf').onclick();
+  const [first, retry] = s.requests;
+  assert.equal(retry.rpId, 'pass.onchain.cooking');
+  assert.equal(retry.userVerification, 'required');
+  assert.notDeepEqual(first.challenge, retry.challenge);
+  assert.equal(retry.allowCredentials.length, 1);
+  assert.deepEqual(retry.allowCredentials[0].id, s.rawId);
+  assert.deepEqual(retry.extensions.prf.evalByCredential[s.rec.credentialId].first, first.extensions.prf.eval.first);
+  assert.equal(s.session, 'synthetic account');
+});
+
+test('missing PRF twice stops without a session or automatic retry', async () => {
+  const s = await accountUnlockFixture();
+  await s.$('unlock').onclick();
+  await s.$('retryPrf').onclick();
+  assert.equal(s.requests.length, 2);
+  assert.equal(s.$('retryPrf').style.display, 'none');
+  assert.equal(s.session, undefined);
+  assert.equal(s.local, undefined);
+});
+
+test('rejects a different passkey during the targeted retry', async () => {
+  const s = await accountUnlockFixture();
+  await s.$('unlock').onclick();
+  s.rawId = new Uint8Array(32);
+  s.result = s.output;
+  await s.$('retryPrf').onclick();
+  assert.equal(s.reads.length, 0);
+  assert.equal(s.session, undefined);
+});
+
+test('a fresh browser can recover the selected account only after successful decryption', async () => {
+  const s = await accountUnlockFixture();
+  await s.$('unlock').onclick();
+  s.$('code').value = 'wrong';
+  await s.$('recover').onclick();
+  assert.equal(s.session, undefined);
+  assert.equal(s.local, undefined);
+  assert.deepEqual(s.reads, ['/api/bundle/' + s.rec.credentialId]);
+  s.$('code').value = s.code;
+  await s.$('recover').onclick();
+  assert.equal(s.session, 'synthetic account');
+  assert.equal(s.local, s.rec);
+  assert.equal(s.$('code').value, '');
+});

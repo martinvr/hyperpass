@@ -44,6 +44,7 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <button id="unlock">Continue with passkey</button>
 <button id="create" class="secondary">Create passkey + new account</button>
 <p id="passkeyError" role="alert"></p>
+<button id="retryPrf" class="secondary" style="display:none">Retry this passkey</button>
 <p id="createStatus" role="status"></p>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">If passkeys are unavailable here, open the app in Safari or Chrome.</p>
@@ -229,6 +230,11 @@ let sdkReq = null;
 let sdkStage = null; // consent | passkey | account-options
 let sdkHandling = false;
 let choosingDifferentAccount = false;
+let recoveryCredentialId;
+function clearPasskeyChoice() {
+  recoveryCredentialId = undefined;
+  $("retryPrf").style.display = "none";
+}
 function readSdkReq() {
   if (location.hash.includes("sections=")) {
     const secs = location.hash.split("sections=")[1].split("&")[0].split(",");
@@ -1017,7 +1023,7 @@ function sessionRecord(s) {
 
 function setSession(s, how) {
   session = s;
-  if (s) choosingDifferentAccount = false;
+  if (s) { choosingDifferentAccount = false; clearPasskeyChoice(); }
   try {
     if (s) localStorage.setItem("hs-session", JSON.stringify(sessionRecord(s)));
     else localStorage.removeItem("hs-session");
@@ -1058,20 +1064,25 @@ function askConfirm(message) {
     $("confirmNo").onclick = () => { $("confirmBox").style.display = "none"; resolve(false); };
   });
 }
-async function prfOutput(credentialId) {
+async function prfOutput(credentialId, mode = "standard") {
+  // A second, user-initiated assertion can target the selected passkey without
+  // relying on the provider to evaluate a discoverable credential's PRF.
+  const input = { first: PRF_SALT };
+  const prf = mode === "targeted"
+    ? { evalByCredential: { [credentialId]: input } }
+    : { eval: input };
   const opts = { publicKey: {
     challenge: A.rand(32), rpId: location.hostname,
     userVerification: "required", timeout: 120000,
-    extensions: { prf: { eval: { first: PRF_SALT } } } } };
-  opts.publicKey.hints = ["hybrid", "client-device"];
+    extensions: { prf } } };
   if (credentialId) opts.publicKey.allowCredentials =
-    [{ type: "public-key", id: A.unb64(credentialId),
-       transports: ["internal", "hybrid", "usb", "ble", "nfc"] }];
+    [{ type: "public-key", id: A.unb64(credentialId) }];
   const cred = await navigator.credentials.get(opts);
+  const selected = A.b64(new Uint8Array(cred.rawId));
+  if (credentialId && selected !== credentialId) throw new Error("Unexpected passkey.");
   const ext = cred.getClientExtensionResults();
   const out = ext && ext.prf && ext.prf.results && ext.prf.results.first;
-  return { credentialId: A.b64(new Uint8Array(cred.rawId)),
-           prf: out ? new Uint8Array(out) : null };
+  return { credentialId: selected, prf: out?.byteLength === 32 ? new Uint8Array(out) : null };
 }
 async function bundleFromKeys(custodyPriv, entropy) {
   const custody = A.custodyAddress(custodyPriv);
@@ -1167,6 +1178,7 @@ async function sessionFromBundle(plain, meta) {
 }
 
 $("create").onclick = async () => {
+  clearPasskeyChoice();
   $("passkeyError").textContent = "";
   if (!originGuard()) return;
   try {
@@ -1234,26 +1246,34 @@ async function resolveFid(rec) {
   } catch (e) {}
   return rec;
 }
-async function unlockWithPasskey(onlyCredentialId) {
+async function accountBundle(credentialId) {
+  const local = load();
+  if (!credentialId || local?.credentialId === credentialId) return local;
+  const rec = await relay("/api/bundle/" + credentialId);
+  if (rec.credentialId !== credentialId || !rec.custody || !rec.salt) throw new Error("Unexpected account backup.");
+  return rec;
+}
+
+async function unlockWithPasskey(onlyCredentialId, mode = "standard") {
   $("passkeyError").textContent = "";
   if (!originGuard()) return;
+  if (mode === "standard") clearPasskeyChoice();
+  $("retryPrf").style.display = "none";
   try {
-    let rec = load();
-    // No local bundle (incognito, new browser profile, cleared storage):
-    // discoverable passkey assertion, then fetch the encrypted bundle the
-    // relay stores under that credential ID. Ciphertext only, PRF decrypts.
-    const { credentialId, prf } = await prfOutput(onlyCredentialId || (!choosingDifferentAccount && rec && rec.credentialId));
+    const requested = onlyCredentialId || (!choosingDifferentAccount && load()?.credentialId);
+    const { credentialId, prf } = await prfOutput(requested, mode);
+    recoveryCredentialId = credentialId;
     if (!prf) {
       if (sdkReq) sdkStage = "account-options";
       showStep();
-      $("passkeyError").textContent = "This provider could not unlock the backup. Open account recovery below.";
+      const retry = mode === "standard";
+      $("retryPrf").style.display = retry ? "block" : "none";
+      $("passkeyError").textContent = retry
+        ? "Passkey selected, but the browser didn’t return its unlock secret (PRF). Retry this passkey and choose the same provider."
+        : "Still no unlock secret (PRF). Try an updated passkey provider or another device with the same passkey. Account recovery uses your Hyperpass code, not a Private 2.1 code.";
       return false;
     }
-    if (!rec || rec.credentialId !== credentialId) {
-      rec = await relay("/api/bundle/" + credentialId);
-      save(rec);
-      log("found your account bundle for this passkey");
-    }
+    const rec = await accountBundle(credentialId);
     if (!rec.prfSealed) {
       log("this bundle has no PRF seal. Use your passphrase or recovery code.");
       $("passkeyError").textContent =
@@ -1264,6 +1284,7 @@ async function unlockWithPasskey(onlyCredentialId) {
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
     const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
+    if (load()?.credentialId !== credentialId) save(rec);
     if (!unlocked.appOnly && unlocked.legacyBundle) {
       const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy);
       rec.v = 2;
@@ -1288,6 +1309,9 @@ async function unlockWithPasskey(onlyCredentialId) {
   }
 }
 $("unlock").onclick = () => unlockWithPasskey();
+$("retryPrf").onclick = () => {
+  if (recoveryCredentialId) return unlockWithPasskey(recoveryCredentialId, "targeted");
+};
 function renderAccountSwitch() {
   const box = $("accountSwitch"); if (!box) return;
   rememberAccount(load());
@@ -1309,6 +1333,7 @@ function renderAccountSwitch() {
   $("switchAccount").style.display = choosingDifferentAccount || (!sdkReq?.login && others.length) || !current ? "none" : "";
 }
 function switchAccount() {
+  clearPasskeyChoice();
   consentedFid = undefined;
   choosingDifferentAccount = true;
   if (sdkReq) sdkStage = "account-options";
@@ -1364,29 +1389,42 @@ $("setPassphraseSettings").onclick = async () => {
     showPanel("stepKeys");
   } catch (e) { $("keysNote").textContent = e.message; }
 };
-$("passUnlock").onclick = async () => {
+async function recoverAccount(method) {
+  const passphrase = method === "passphrase";
+  const field = $(passphrase ? "passphrase" : "code");
+  const secret = field.value;
+  if (!secret.trim()) return;
+  const selected = recoveryCredentialId;
+  $("passkeyError").textContent = "";
   try {
-    const rec = load();
-    if (!rec) return log("no bundle here yet.");
-    if (!rec.passphraseSealed) return log("no passphrase set on this bundle. Use the recovery code.");
-    const key = await A.aesKeyFromPassphrase($("passphrase").value, A.unb64(rec.salt));
-    const plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
-    $("passphrase").value = "";
-    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "passphrase");
-  } catch (e) { log("passphrase unlock failed: wrong passphrase or damaged bundle"); }
-};
-
-$("recover").onclick = async () => {
-  try {
-    const rec = load();
-    if (!rec) return log("no bundle here yet.");
-    const code = $("code").value.trim().toUpperCase();
-    const key = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
-    const plain = await A.open(key, rec.recoverySealed, "custody:" + rec.custody);
-    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "recovery code");
-  } catch (e) { log("recovery failed: wrong code or damaged bundle"); }
-};
-
+    // Incognito may have a selected credential but no local account bundle.
+    // Keep fetched ciphertext in memory until authenticated decryption succeeds.
+    const rec = await accountBundle(selected);
+    if (!rec) {
+      $("passkeyError").textContent = "Select your account passkey first so this browser can find its encrypted backup.";
+      return;
+    }
+    const sealed = passphrase ? rec.passphraseSealed : rec.recoverySealed;
+    if (!sealed) {
+      $("passkeyError").textContent = "This account has no " + method + " configured.";
+      return;
+    }
+    const salt = A.unb64(rec.salt);
+    const key = passphrase ? await A.aesKeyFromPassphrase(secret, salt)
+      : await A.aesKeyFromRecovery(secret.trim().toUpperCase(), salt);
+    const plain = await A.open(key, sealed, "custody:" + rec.custody);
+    if (selected !== recoveryCredentialId) return;
+    const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
+    if (selected !== recoveryCredentialId) return;
+    if (selected && load()?.credentialId !== selected) save(rec);
+    field.value = "";
+    setSession(unlocked, method);
+  } catch {
+    $("passkeyError").textContent = "Couldn’t open the account backup. Check your connection and Hyperpass " + method + ".";
+  }
+}
+$("passUnlock").onclick = () => recoverAccount("passphrase");
+$("recover").onclick = () => recoverAccount("recovery code");
 
 async function relay(path, opts) {
   const r = await fetch(path, { signal: AbortSignal.timeout(35000), ...opts });
