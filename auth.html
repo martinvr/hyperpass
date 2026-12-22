@@ -175,8 +175,6 @@ const APP_VERSION = "v2026.12.19-0934";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
-// Keep existing passkeys scoped to the exact Hyperpass host, including self-hosted installs.
-const PASSKEY_RP_ID = location.hostname;
 const PRF_SALT = A.enc.encode("hypersnap-auth-prf-v1");
 /* Production: the card lives on another origin. Allowlist it here and
    point the card's AUTH_URL at this origin. Prototype: same origin. */
@@ -1062,7 +1060,7 @@ function askConfirm(message) {
 }
 async function prfOutput(credentialId) {
   const opts = { publicKey: {
-    challenge: A.rand(32), rpId: PASSKEY_RP_ID,
+    challenge: A.rand(32), rpId: location.hostname,
     userVerification: "required", timeout: 120000,
     extensions: { prf: { eval: { first: PRF_SALT } } } } };
   opts.publicKey.hints = ["hybrid", "client-device"];
@@ -1179,7 +1177,7 @@ $("create").onclick = async () => {
     $("createStatus").textContent = "Save your new account passkey in your passkey provider.";
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
-      rp: { id: PASSKEY_RP_ID, name: "Rooms and Vibeshift" },
+      rp: { name: "Rooms and Vibeshift" },
       user: { id: A.rand(16), name: "HyperSnap account", displayName: "Rooms and Vibeshift" },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
@@ -1577,7 +1575,7 @@ $("reseal").onclick = async () => {
     log("creating passkey for " + location.hostname + "...");
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
-      rp: { id: PASSKEY_RP_ID, name: "Rooms and Vibeshift" },
+      rp: { name: "Rooms and Vibeshift" },
       user: { id: A.rand(16), name: "fid-" + (session.fid || "pending"),
               displayName: "Hypersnap FID " + (session.fid || "") },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
