@@ -45,6 +45,11 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <button id="create" class="secondary">Create passkey + new account</button>
 <p id="passkeyError" role="alert"></p>
 <button id="retryPrf" class="secondary" style="display:none">Retry this passkey</button>
+<div id="accountLookup" style="display:none">
+<button id="checkAccount" class="secondary">Check which account</button>
+<p id="accountResult" role="status"></p>
+<button id="choosePasskey" class="secondary">Choose another passkey</button>
+</div>
 <p id="createStatus" role="status"></p>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">If passkeys are unavailable here, open the app in Safari or Chrome.</p>
@@ -233,6 +238,9 @@ let choosingDifferentAccount = false;
 let recoveryCredentialId;
 function clearPasskeyChoice() {
   recoveryCredentialId = undefined;
+  $("accountLookup").style.display = "none";
+  $("accountResult").textContent = "";
+  $("checkAccount").disabled = false;
   $("retryPrf").style.display = "none";
 }
 function readSdkReq() {
@@ -1254,6 +1262,34 @@ async function accountBundle(credentialId) {
   return rec;
 }
 
+// This identifies an encrypted backup only. Never persist it or grant access here.
+$("checkAccount").onclick = async () => {
+  const selected = recoveryCredentialId;
+  if (!selected || !originGuard()) return;
+  const result = $("accountResult");
+  $("checkAccount").disabled = true;
+  result.textContent = "Checking the selected passkey…";
+  try {
+    const rec = await accountBundle(selected);
+    if (selected !== recoveryCredentialId) return;
+    const fid = Number(rec.fid);
+    result.textContent = Number.isSafeInteger(fid) && fid > 0
+      ? "This passkey matches the encrypted backup for FID " + fid + ". The account is still locked."
+      : "This passkey matches an encrypted backup with no recorded FID. It is still locked.";
+  } catch (error) {
+    if (selected !== recoveryCredentialId) return;
+    result.textContent = error.status === 404
+      ? "No Hyperpass account backup was found for this passkey. Try another entry. Wallet passkeys use separate backups."
+      : "Couldn’t check the account backup. Try again when connected.";
+  } finally {
+    if (selected === recoveryCredentialId) $("checkAccount").disabled = false;
+  }
+};
+$("choosePasskey").onclick = () => {
+  choosingDifferentAccount = true;
+  return unlockWithPasskey();
+};
+
 async function unlockWithPasskey(onlyCredentialId, mode = "standard") {
   $("passkeyError").textContent = "";
   if (!originGuard()) return;
@@ -1266,6 +1302,7 @@ async function unlockWithPasskey(onlyCredentialId, mode = "standard") {
     if (!prf) {
       if (sdkReq) sdkStage = "account-options";
       showStep();
+      $("accountLookup").style.display = "block";
       const retry = mode === "standard";
       $("retryPrf").style.display = retry ? "block" : "none";
       $("passkeyError").textContent = retry
@@ -1429,7 +1466,7 @@ $("recover").onclick = () => recoverAccount("recovery code");
 async function relay(path, opts) {
   const r = await fetch(path, { signal: AbortSignal.timeout(35000), ...opts });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || ("relay " + r.status));
+  if (!r.ok) throw Object.assign(new Error(j.error || ("relay " + r.status)), { status: r.status });
   return j;
 }
 async function uploadBundle(rec) {

@@ -378,7 +378,11 @@ async function accountUnlockFixture() {
       return { rawId: state.rawId, getClientExtensionResults: () => ({ prf: { results: { first: state.result } } }) };
     } } },
     originGuard: () => true, load: () => state.local, save: value => { state.local = value; },
-    relay: async path => { reads.push(path); return rec; },
+    relay: async path => {
+      reads.push(path);
+      if (state.failure) throw state.failure;
+      return rec;
+    },
     resolveFid: value => value, sessionFromBundle: bytes => A.dec.decode(bytes),
     setSession: value => { state.session = value; },
     log() {}, showStep() {}, showPanel() {}, uploadBundle() {},
@@ -445,4 +449,32 @@ test('a fresh browser can recover the selected account only after successful dec
   assert.equal(s.session, 'synthetic account');
   assert.equal(s.local, s.rec);
   assert.equal(s.$('code').value, '');
+});
+
+test('identifies a locked account without saving a bundle or granting access', async () => {
+  const s = await accountUnlockFixture();
+  await s.$('unlock').onclick();
+  await s.$('retryPrf').onclick();
+  assert.equal(s.$('accountLookup').style.display, 'block');
+  s.rec.fid = String(fid);
+  await s.$('checkAccount').onclick();
+  assert.match(s.$('accountResult').textContent, new RegExp('FID ' + fid));
+  assert.equal(s.session, undefined);
+  assert.equal(s.local, undefined);
+  s.local = { credentialId: 'other' };
+  await s.$('choosePasskey').onclick();
+  assert.equal(s.requests.at(-1).allowCredentials, undefined);
+  assert.equal(s.$('accountResult').textContent, '');
+});
+
+test('distinguishes a missing account backup from a failed lookup', async () => {
+  const s = await accountUnlockFixture();
+  await s.$('unlock').onclick();
+  s.failure = { status: 404 };
+  await s.$('checkAccount').onclick();
+  assert.match(s.$('accountResult').textContent, /No Hyperpass account backup/);
+  s.failure = { status: 502 };
+  await s.$('checkAccount').onclick();
+  assert.match(s.$('accountResult').textContent, /Couldn’t check/);
+  assert.equal(s.session, undefined);
 });
