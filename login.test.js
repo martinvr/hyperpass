@@ -358,3 +358,29 @@ test('preparing a queued room message signs once and leaves submission to the ou
   assert.equal(result.signedCast, message);
   assert.equal(result.fid, fid);
 });
+
+test('account creation, replacement and sign-in use the exact Hyperpass hostname', async () => {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const rp = html.match(/const PASSKEY_RP_ID = .*?;/)[0];
+  const creates = [...html.matchAll(/navigator\.credentials\.create\((\{ publicKey: \{[\s\S]*?\})\);/g)];
+  assert.equal(creates.length, 2);
+  const assertion = html.slice(html.indexOf('async function prfOutput('), html.indexOf('async function bundleFromKeys('));
+  for (const hostname of ['pass.onchain.cooking', 'auth.example.org', 'localhost']) {
+    let request;
+    const context = vm.createContext({
+      location: { hostname }, session: { fid }, PRF_SALT: new Uint8Array(32),
+      A: { rand: n => new Uint8Array(n), b64: () => 'synthetic' },
+      navigator: { credentials: { get: ({ publicKey }) => {
+        request = publicKey;
+        return { rawId: new ArrayBuffer(16), getClientExtensionResults: () => ({}) };
+      } } },
+    });
+    await vm.runInContext(rp + assertion + 'prfOutput()', context);
+    assert.equal(request.rpId, hostname);
+    assert.equal(request.allowCredentials, undefined);
+    for (const [, options] of creates) {
+      const { publicKey } = vm.runInContext('(' + options + ')', context);
+      assert.equal(publicKey.rp.id, request.rpId);
+    }
+  }
+});
