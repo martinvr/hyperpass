@@ -314,7 +314,7 @@ test('fresh Rooms login registers only the approved app key and reuses it on ret
 
 test('profile and posting access defaults to 30 days and offers 90 days', async () => {
   const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
-  const source = html.slice(html.indexOf('function askScopeConsent('), html.indexOf('function isKeyRateLimit('));
+  const source = html.slice(html.indexOf('function askScopeConsent('), html.indexOf('async function handleSdkReq()'));
   const controls = {};
   const buttons = [];
   function element(tag) {
@@ -477,4 +477,40 @@ test('distinguishes a missing account backup from a failed lookup', async () => 
   await s.$('checkAccount').onclick();
   assert.match(s.$('accountResult').textContent, /Couldn’t check/);
   assert.equal(s.session, undefined);
+});
+
+test('standalone unlock leaves the slot free and the first write registers only once', async () => {
+  const html = fs.readFileSync(__dirname + '/auth.html', 'utf8');
+  const fragment = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const records = new Map(), submitted = [], statuses = [];
+  let now = 100000;
+  const ctx = {
+    window: {}, pendingCast: null, sdkReq: null, SDK_IFRAME: false,
+    A: require('./auth-crypto.js'), navigator: { userAgent: 'test' },
+    localStorage: { getItem: key => records.get(key), setItem: (key, value) => records.set(key, value) },
+    H: { buildKeyAdd: key => ({ message: key }) },
+    relay: async () => ({ signers: submitted.map(key => ({ key: ctx.A.hex(key.signerPub) })) }),
+    submit: async key => submitted.push(key), $: () => ({}), log() {},
+    loginStatus: text => statuses.push(text), sleep(ms) { now += ms; },
+    Date: class extends Date { static now() { return now; } },
+  };
+  vm.runInNewContext([
+    fragment('function isKeyRateLimit(', 'async function handleSdkReq()'),
+    fragment('function sessionRecord(', 'function setSession('),
+    fragment('const DEVICE_SCOPES =', 'async function hmacSha512('),
+  ].join('\n'), ctx);
+  ctx.session = await ctx.ensureDeviceSigner({ fid, custody: 'owner', custodyPriv: 'test' });
+  assert.equal(submitted.length, 0);
+  assert.equal(ctx.sessionRecord(ctx.session).signerSeed, undefined);
+  await Promise.all([ctx.requireDeviceWriter(), ctx.requireDeviceWriter()]);
+  assert.equal(submitted.length, 1);
+  assert.equal(ctx.keyWaitMs(fid + 1), 0);
+  now += 25000;
+  ctx.sdkReq = { login: true };
+  await ctx.submitPostingKey({ scopes: [1], signerPub: ctx.A.rand(32) });
+  assert.equal(statuses.length, 36);
+  assert.match(statuses[0], /36s/);
+  assert.equal(submitted.length, 2);
+  assert.equal(submitted[1].nonce, 161);
+  assert.deepEqual(submitted[1].scopes, [1]);
 });

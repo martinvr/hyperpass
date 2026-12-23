@@ -169,6 +169,7 @@ The passphrase is never sent to the server.</p>
 <div id="confirmBox" style="display:none">
 <p id="confirmText" style="white-space:pre-wrap"></p>
 <div id="confirmScopes"></div>
+<p id="keyWait" hidden></p>
 <button id="confirmYes">Yes, do it</button>
 <button id="confirmSwitch" class="secondary" style="display:none">Switch account</button>
 <button id="confirmSignOut" class="secondary" style="display:none">Sign out of Hyperpass</button>
@@ -374,6 +375,7 @@ function leaveLogin(reason) {
 $("cancelLogin").onclick = () => leaveLogin("cancelled");
 
 function loginStatus(text) {
+  document.body.classList.remove("account-choice");
   $("stepStart").style.display = "none";
   $("statusLine").setAttribute("role", "status");
   $("statusLine").textContent = text;
@@ -494,7 +496,7 @@ async function sdkApprove(app, scope, message) {
 // Consent with per-scope checkboxes. Returns the chosen scope list,
 // or null if the user cancels. Identity (FID, name, verified handle)
 // is the sign-in itself, so it is stated, not a checkbox.
-function askScopeConsent(app, scopes, labels) {
+function askScopeConsent(app, scopes, labels, existingSigner) {
   sdkStage = "consent"; showStep();
   return new Promise(resolve => {
     const box = $("confirmScopes");
@@ -562,11 +564,24 @@ function askScopeConsent(app, scopes, labels) {
         : n === 0 ? "Sign in only"
         : "Allow fewer actions";
     };
+    const viewer = session.fid;
+    let timer;
+    function countdown() {
+      const remaining = keyWaitMs(viewer);
+      $("keyWait").hidden = !remaining;
+      $("keyWait").textContent = remaining
+        ? "New posting key available in " + Math.ceil(remaining / 1000) + "s. Approve now to continue automatically." : "";
+      if (remaining) timer = setTimeout(countdown, Math.min(1000, remaining));
+    }
+    if (sdkReq.login && scopes.length && !existingSigner) countdown();
     checks.forEach(c => c.cb.onchange = sync);
     sync();
     $("confirmBox").style.display = "block";
     $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
     const done = value => {
+      if (timer) clearTimeout(timer);
+      $("keyWait").hidden = true;
+      $("keyWait").textContent = "";
       sdkStage = null;
       $("confirmBox").style.display = "none";
       box.innerHTML = ""; yes.disabled = false; yes.textContent = "Yes, do it"; sw.style.display = "none";
@@ -584,7 +599,34 @@ function isKeyRateLimit(error) {
   return /rate[ _-]?limit/i.test(error.message);
 }
 
-// Device and app keys share HyperSnap's one KEY_ADD per minute per FID.
+// The network shares one KEY_ADD slot across all keys for an FID.
+const keyWindow = 61000;
+const lastKeyAdds = new Map();
+function recordKeyAdd(fid) {
+  const name = "hp-key-added:" + fid;
+  const now = Date.now();
+  lastKeyAdds.set(name, now);
+  try { localStorage.setItem(name, String(now)); } catch { /* Tab-local timing still works. */ }
+}
+function keyWaitMs(fid) {
+  const name = "hp-key-added:" + fid;
+  let last = lastKeyAdds.get(name);
+  try {
+    const saved = Number(localStorage.getItem(name));
+    if (saved > 0 && saved <= Date.now()) last = Math.max(last || 0, saved);
+  } catch { /* Storage can be unavailable in private browsing. */ }
+  const elapsed = Date.now() - last;
+  return elapsed >= 0 && elapsed < keyWindow ? keyWindow - elapsed : 0;
+}
+async function waitForKeySlot(fid, check, status) {
+  let remaining;
+  while ((remaining = keyWaitMs(fid))) {
+    check();
+    status("Posting key available in " + Math.ceil(remaining / 1000) + "s. Keep this tab open. No further approval needed.");
+    await sleep(Math.min(remaining, 1000));
+  }
+  check();
+}
 async function submitPostingKey(key) {
   const account = session;
   const request = sdkReq;
@@ -599,19 +641,16 @@ async function submitPostingKey(key) {
       fid: BigInt(fid), nonce: Math.floor(Date.now() / 1000) });
     checkAccount();
     await submit(message);
+    recordKeyAdd(fid);
     checkAccount();
   }
+  if (request.login && !SDK_IFRAME) await waitForKeySlot(fid, checkAccount, loginStatus);
   try { return await issue(); }
   catch (error) {
     if (!request.login || SDK_IFRAME || !isKeyRateLimit(error)) throw error;
   }
-  const retryAt = Date.now() + 61000;
-  while (Date.now() < retryAt) {
-    checkAccount();
-    const seconds = Math.ceil((retryAt - Date.now()) / 1000);
-    loginStatus("The network allows one new key per minute. Retrying in " + seconds + "s. Keep this tab open.");
-    await sleep(1000);
-  }
+  recordKeyAdd(fid);
+  await waitForKeySlot(fid, checkAccount, loginStatus);
   loginStatus("Requesting your posting key…");
   await issue();
 }
@@ -708,7 +747,7 @@ async function handleSdkReqInner() {
       const offered = sdkReq.login && sdkReq.offerProfile && loginBrand() &&
         scopes.length === 1 && scopes[0] === "cast.publish"
         ? [...scopes, "profile.update"] : scopes;
-      const consent = await askScopeConsent(app, needsConsent ? offered : [], LABEL);
+      const consent = await askScopeConsent(app, needsConsent ? offered : [], LABEL, cachedSigner);
       if (consent === "switch") { switchAccount(); return; }
       if (consent === "signout") return leaveLogin("signed out");
       if (consent === null) return sdkReq.login ? leaveLogin("cancelled") : sdkReply(null, "user rejected");
@@ -1030,7 +1069,7 @@ function scopedSession(account) {
 
 function sessionRecord(s) {
   const identity = { custody: s.custody, fid: s.fid || null, exp: Date.now() + 7 * 86400000 };
-  if (s.appOnly) return { ...identity, appOnly: true };
+  if (s.appOnly || s.devicePending) return { ...identity, appOnly: true };
   return { ...identity, signerSeed: A.hex(s.signerSeed), signerPub: A.hex(s.signerPub) };
 }
 
@@ -1105,12 +1144,17 @@ async function bundleFromKeys(custodyPriv, entropy) {
 }
 const DEVICE_SCOPES = [1,2,3,4,5,6,11,12];
 function deviceSignerKey(custody) { return "hp-device-signer:" + custody; }
-async function ensureDeviceSigner(s) {
+function standaloneUnlock() {
+  return !sdkReq && !window.opener && !pendingCast;
+}
+
+async function ensureDeviceSigner(s, purpose = "unlock") {
   if (!s || !s.custodyPriv) return s;
   const key = deviceSignerKey(s.custody);
   let local = null;
   try { local = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) {}
-  if (!local || !local.seed || !local.pub) {
+  const fresh = !local?.seed || !local?.pub;
+  if (fresh) {
     const seed = A.rand(32), kp = await A.signerKeys(seed);
     local = { seed: A.hex(seed), pub: A.hex(kp.pub), exp: 0,
       created: new Date().toISOString(), label: navigator.userAgent.slice(0, 80) };
@@ -1119,6 +1163,8 @@ async function ensureDeviceSigner(s) {
   const legacySeed = s.signerSeed, legacyPub = s.signerPub;
   s.signerSeed = A.unhex(local.seed); s.signerPub = A.unhex(local.pub);
   if (!s.fid) return s;
+  const defer = purpose === "unlock" && standaloneUnlock();
+  if (fresh && defer) return { ...s, devicePending: true };
   try {
     const live = (await relay("/api/signers?fid=" + s.fid)).signers || [];
     const mine = live.find(x => x.key === local.pub);
@@ -1128,15 +1174,21 @@ async function ensureDeviceSigner(s) {
       log("device signer active " + local.pub.slice(0,10) + "…");
       return s;
     }
+    if (defer) return { ...s, devicePending: true };
     log("minting device signer for this device and browser…");
-    await submit((await H.buildKeyAdd({ custodyPriv: s.custodyPriv,
+    const keyAdd = await H.buildKeyAdd({ custodyPriv: s.custodyPriv,
       signerSeed: s.signerSeed, signerPub: s.signerPub, fid: BigInt(s.fid),
       scopes: DEVICE_SCOPES, ttl: 30 * 86400,
-      nonce: Math.floor(Date.now() / 1000) })).message);
+      nonce: Math.floor(Date.now() / 1000) });
+    if (purpose === "write" && session?.custodyPriv !== s.custodyPriv) throw new Error("Account changed");
+    await submit(keyAdd.message);
+    recordKeyAdd(s.fid);
     local.exp = Date.now() + 30 * 86400000;
     try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
     log("device signer minted " + local.pub.slice(0,10) + "…");
   } catch (e) {
+    if (defer) return { ...s, devicePending: true };
+    if (purpose === "write") throw e;
     log("device signer deferred: " + e.message);
     if (legacySeed && legacyPub && A.hex(legacyPub) !== local.pub) {
       s.signerSeed = legacySeed; s.signerPub = legacyPub;
@@ -1145,6 +1197,45 @@ async function ensureDeviceSigner(s) {
   }
   return s;
 }
+// Opening the account or connecting an app does not require a broad device key.
+const deviceActivations = new WeakMap();
+async function requireDeviceWriter() {
+  const account = session;
+  if (!account?.devicePending) return;
+  if (deviceActivations.has(account)) return deviceActivations.get(account);
+  const check = () => {
+    if (session !== account) throw new Error("Account changed");
+  };
+  const status = text => { $("statusLine").textContent = text; };
+  const activate = async () => {
+    await waitForKeySlot(account.fid, check, status);
+    status("Enabling writing on this device…");
+    const writer = await ensureDeviceSigner({ ...account }, "write");
+    check();
+    for (let attempt = 0; attempt < 12; attempt++) {
+      if (attempt) await sleep(1000);
+      check();
+      const live = await relay("/api/signers?fid=" + account.fid);
+      check();
+      if (live.signers.some(key => key.key === A.hex(writer.signerPub))) {
+        account.signerSeed = writer.signerSeed;
+        account.signerPub = writer.signerPub;
+        account.devicePending = false;
+        try { localStorage.setItem("hs-session", JSON.stringify(sessionRecord(account))); } catch {}
+        status("Signed in as FID " + account.fid);
+        return;
+      }
+    }
+    throw new Error("Device key not yet confirmed");
+  };
+  const activation = activate().catch(error => {
+    if (session === account) status("Could not enable writing. Retry the action in a moment.");
+    throw error;
+  }).finally(() => deviceActivations.delete(account));
+  deviceActivations.set(account, activation);
+  return activation;
+}
+
 async function hmacSha512(key, data) {
   const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, data));
@@ -1328,7 +1419,7 @@ async function unlockWithPasskey(onlyCredentialId, mode = "standard") {
     const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
     const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
     if (load()?.credentialId !== credentialId) save(rec);
-    if (!unlocked.appOnly && unlocked.legacyBundle) {
+    if (!unlocked.appOnly && !unlocked.devicePending && unlocked.legacyBundle) {
       const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy);
       rec.v = 2;
       rec.prfSealed = await A.seal(key, v2.plain, "custody:" + rec.custody);
@@ -1336,7 +1427,7 @@ async function unlockWithPasskey(onlyCredentialId, mode = "standard") {
       log("bundle migrated to v2 custody-only; legacy shared signer still active until revoked in Settings");
     }
     setSession(unlocked, "passkey");
-    if (!unlocked.appOnly) uploadBundle(rec);
+    if (!unlocked.appOnly && !unlocked.devicePending) uploadBundle(rec);
     return true;
   } catch (e) {
     $("createStatus").textContent = "";
@@ -1477,6 +1568,10 @@ async function relay(path, opts) {
 }
 async function uploadBundle(rec) {
   try {
+    if (session?.devicePending && A.hex(session.signerPub) !== rec.signerPub) {
+      if (rec.custody !== session.custody) throw new Error("Account changed");
+      await requireDeviceWriter();
+    }
     if (!session || !session.signerSeed) throw new Error("no signer session to authorize bundle write");
     rec.updatedAt = Date.now();
     const recJson = JSON.stringify(rec);
@@ -1556,11 +1651,16 @@ $("register").onclick = async () => {
       setSession(scopedSession({ ...session, fid }), "registration");
       return;
     }
+    if (standaloneUnlock()) {
+      setSession({ ...session, fid, devicePending: true }, "registration");
+      return;
+    }
     log("adding signer via gasless KEY_ADD...");
     const ka = await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
       signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
       scopes: DEVICE_SCOPES, ttl: 30 * 86400, nonce: Math.floor(Date.now() / 1000) });
     await submit(ka.message);
+    recordKeyAdd(fid);
     let active = false;
     for (let i = 0; i < 90 && !active; i++) {
       await sleep(1000);
@@ -1586,6 +1686,7 @@ $("cast").onclick = async () => {
   if (!text) return log("cast text is empty");
   if (!pendingCast && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
   try {
+    await requireDeviceWriter();
     const c = await H.buildCast({ signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid), text,
       ...(pendingParent || {}) });
@@ -1617,6 +1718,7 @@ $("profile").onclick = async () => {
   if (!(await askConfirm("Set profile on FID " + session.fid + "?\n\n" +
       fields.map(f => f[2] + ": " + f[1]).join("\n")))) return;
   try {
+    await requireDeviceWriter();
     for (const [type, value, label] of fields) {
       const m = await H.buildUserData({ signerSeed: session.signerSeed,
         signerPub: session.signerPub, fid: BigInt(session.fid),
@@ -1688,6 +1790,7 @@ $("xStart").onclick = async () => {
   const handle = $("xHandle").value.trim().replace(/^@/, "");
   if (!handle) return log("enter your X handle first");
   try {
+    await requireDeviceWriter();
     // Signed locally by the FID's signer. No code is issued and nothing
     // is stored on any server: the X post carries the whole proof.
     const statement = "hypersnap-x-link-v1 fid=" + session.fid +
@@ -1724,6 +1827,7 @@ $("xCheck").onclick = async () => {
         "</b><br>Unlock with your passkey to write it to your profile.</p>";
       return;
     }
+    await requireDeviceWriter();
     const m = await H.buildUserData({ signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid),
       userDataType: 8, value: r.handle.toLowerCase() });
@@ -1764,7 +1868,7 @@ async function loadSigners() {
     $("signerCount").textContent = live.length ? "(" + live.length + " active)" : "";
     const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow people",6:"unfollow people",11:"edit profile",12:"verify accounts"};
     const mine = session.signerPub ? A.hex(session.signerPub) : "";
-    if (live.length > 1) {
+    if (live.length > 1 && live.some(sg => sg.key === mine)) {
       const all = document.createElement("button");
       all.textContent = "Revoke all except this device";
       all.onclick = async () => {
@@ -2083,6 +2187,7 @@ $("reverify").onclick = () => {
     "Make a signed proof post for the same or a different X handle, post it, paste the URL.";
 };
 async function signAction(message) {
+  await requireDeviceWriter();
   const sig = await A.signerSign(session.signerSeed, A.enc.encode(message));
   log("signed: " + message);
   log("sig " + A.hex(sig));
