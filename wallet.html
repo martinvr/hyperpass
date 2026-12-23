@@ -14,24 +14,21 @@ button { font: inherit; padding: .8rem 1rem; width: 100%; margin-top: .6rem; bor
 #proceed { background: CanvasText; color: Canvas; font-weight: 600 }
 #origin { word-break: break-all; font-weight: 600 }
 </style>
-<link rel="stylesheet" href="theme.css?v=a414ed8bd6e1">
-<script src="theme.js"></script>
+<link rel="stylesheet" href="theme.css?v=fbd724315f20">
+<script src="theme.js?v=e6140351ff71"></script>
 <script defer src="wallet.js?v=13ac73832bf6"></script>
 </head>
 <body>
-<header class="pass-brand">
-<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-<circle cx="8" cy="8" r="4"/><path d="M2 20v-1a6 6 0 0 1 10-4.47M19 14v7m0-3h2"/><circle cx="19" cy="11" r="3"/>
-</svg>Hyperpass</header>
+<div id="passHeader"></div>
 <main>
-<div id="origin"></div>
 <h1 id="title">Wallet account</h1>
+<div id="origin"></div>
 <p id="detail"></p>
-<p>The app can use the unlocked key to sign in and post as you. Your wallet and its funds stay separate. Only continue on a device you trust.</p>
+<p class="pass-notice"><strong>Posting access</strong>The app can sign in and post as you. It can’t move wallet funds. Only continue on a trusted device.</p>
 <label id="remembered" hidden>Passkeys used in this browser
 <select id="credentials"></select></label>
 <p id="status" role="alert"></p>
-<button id="proceed" disabled>Continue</button>
+<button id="proceed" disabled>Continue with passkey</button>
 <button id="retry" class="secondary" hidden>Retry this passkey</button>
 <button id="other" class="secondary" hidden>Choose another passkey</button>
 <button id="cancel">Cancel</button>

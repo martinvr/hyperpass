@@ -12,8 +12,6 @@
   background: transparent;
   color: inherit;
   font-family: inherit;
-  max-width: 28rem;
-  margin: auto;
   line-height: 1.5;
 }
 :root h1 { text-transform: none; }
@@ -40,50 +38,141 @@
 
 :root:not([data-pass-theme]) {
   color-scheme: light dark;
-  --hp-page: Canvas;
-  --hp-surface: Canvas;
-  --hp-fg: CanvasText;
-  --hp-bg: CanvasText;
-  --hp-on-bg: Canvas;
-  --hp-secondary: color-mix(in srgb, CanvasText 72%, Canvas);
-  --hp-border: color-mix(in srgb, CanvasText 18%, Canvas);
-  --hp-accent: CanvasText;
+  --hp-page: light-dark(#f5f5fa, #101016);
+  --hp-surface: light-dark(#fff, #1a1921);
+  --hp-fg: light-dark(#201f2c, #f7f6fc);
+  --hp-bg: light-dark(#5c43bb, #bba8ff);
+  --hp-on-bg: light-dark(#fff, #1e123e);
+  --hp-secondary: light-dark(#645f75, #bdb8cc);
+  --hp-border: light-dark(#e2dfea, #393642);
+  --hp-accent: light-dark(#6345bd, #c0adff);
+}
+:root {
+  --hp-accent: var(--hp-fg);
+  --pass-tint: color-mix(in srgb, var(--hp-accent) 8%, var(--hp-surface));
+  background-image: radial-gradient(ellipse at 50% 12%, color-mix(in srgb, var(--hp-accent) 8%, transparent), transparent 60%);
+  min-height: 100%;
 }
 :root body {
   box-sizing: border-box;
-  max-width: 29rem;
-  margin: clamp(12px, 7vh, 72px) auto;
-  padding: clamp(20px, 6vw, 32px);
+  width: min(100% - 32px, 28rem);
+  margin: clamp(16px, 8vh, 96px) auto;
+  padding: 24px 32px;
   background: var(--hp-surface);
   border: 1px solid var(--pass-border);
-  border-radius: calc(var(--pass-radius) + 10px);
+  border-radius: calc(var(--pass-radius) + 12px);
+  box-shadow: 0 24px 64px -30px color-mix(in srgb, var(--hp-fg) 20%, transparent);
   overflow-wrap: anywhere;
 }
-.pass-brand {
+.pass-brand, .pass-host {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin-bottom: 24px;
-  font-size: 15px;
-  font-weight: 650;
+  gap: 6px;
 }
-.pass-brand svg { color: var(--hp-accent, currentColor); }
+.pass-brand {
+  font-size: 17px;
+  letter-spacing: -.035em;
+  font-weight: 720;
+  margin-bottom: 20px;
+}
+.pass-brand > svg, .pass-art { color: var(--hp-accent); }
+.pass-host {
+  min-width: 0;
+  margin-inline-start: auto;
+  color: var(--hp-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.pass-host svg { flex: none; }
+.pass-art { margin: 0 auto 16px; max-width: 320px; }
+.pass-art svg { width: 100%; display: block; }
+.pass-tile { fill: var(--pass-tint); }
+.pass-glyph { stroke: var(--hp-accent); }
+body:not(.account-choice, .pass-entry):has(#stepHome) .pass-art { display: none; }
 :root h1 {
-  margin: 0 0 8px;
-  font-size: clamp(24px, 6vw, 28px);
+  margin: 0 0 10px;
+  font-size: clamp(25px, 6vw, 29px);
   line-height: 1.18;
-  letter-spacing: -.03em;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+  text-align: center;
 }
-:root p { font-size: 15px; margin: 10px 0 18px; }
-:root p:empty { display: none; }
+:root p { font-size: 15px; margin: 10px 0 18px; line-height: 1.5; }
+:root p:empty, .pass-entry :is(#startTitle, #statusLine:empty), .pass-entry #statusLine[role="status"] { display: none; }
+:root :is(#authIntro, #detail, #origin, #startHint) { text-align: center; text-wrap: pretty; }
+:root #authIntro { margin: 0 auto 24px; max-width: 36ch; }
 :root button {
   margin: 10px 0;
-  padding: 12px;
+  padding: 13px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 620;
   line-height: 1.35;
+  transition: background-color .15s, border-color .15s;
 }
 :root :is(button.secondary, #cancel, input) { border: 1px solid var(--pass-border); }
+:root :is(input, textarea, select) { box-sizing: border-box; font-size: 16px; }
+:root :is(#unlock, #proceed, #confirmYes, #retryPrf) {
+  min-height: 50px;
+  background: var(--pass-action);
+  color: var(--pass-on-action);
+  border-color: transparent;
+}
+:root :is(#create, #choosePasskey, #other) {
+  background: transparent;
+  color: var(--hp-accent);
+  border-color: transparent;
+  min-height: 44px;
+  font-size: 15px;
+  margin: 4px 0 14px;
+}
+:root #accountResult, .pass-notice, .pass-method:not(details) {
+  background: var(--pass-tint);
+  border-radius: var(--pass-radius);
+  padding: 14px 16px;
+  font-size: 14px;
+}
+:root .pass-notice strong, .pass-method label, #remembered:not([hidden]) {
+  display: block;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--hp-fg);
+  margin-bottom: 5px;
+}
+#remembered select { margin: 6px 0 16px; }
+.pass-method p { font-size: 14px; margin: 4px 0 12px; }
+.pass-method button { margin-bottom: 0; }
+.pass-method { margin-bottom: 12px; }
+details.pass-method { border-top: 1px solid var(--pass-border); }
+:root details > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 48px;
+  padding: 2px 0;
+  color: var(--hp-fg);
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+summary::-webkit-details-marker { display: none; }
+summary::after {
+  content: "";
+  margin: 0 6px 4px 10px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--hp-secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+details[open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+:root #diagnostics summary, :root :is(#cancel, #cancelLogin) { color: var(--hp-secondary); }
+:root main #origin { color: var(--hp-secondary); margin-bottom: 14px; font-size: 13px; font-weight: 500; }
+:root #confirmScopes label { border-bottom: 1px solid var(--pass-border); padding: 4px 0; }
+:root #confirmScopes label input { order: 2; margin-left: auto; }
+body:has(#passChoices[hidden]) :is(.pass-art, #authIntro) { display: none; }
+body:has(#passChoices[hidden]) .pass-brand { margin-bottom: 24px; }
+:root #confirmText { font-size: 15px; line-height: 1.5; }
 :root :is(#confirmSwitch, #confirmSignOut, #confirmNo, #cancel, #cancelLogin) {
   border-color: transparent;
   margin: 2px 0;
@@ -122,10 +211,14 @@ summary { font-size: 14px; }
 }
 #confirmScopes button { margin: 0; padding: 6px 1px; font-size: 14px; }
 @media (hover: hover) {
-  button:enabled:hover, summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+  :root button:enabled:hover { filter: brightness(.94); }
+  :root button.secondary:not(#retryPrf):enabled:hover, :root summary:hover { color: var(--hp-accent); background: var(--pass-tint); }
 }
 @media (max-width: 510px) {
-  :root body { margin: 0 auto; max-width: none; min-height: 100dvh; border: 0; border-radius: 0; }
+  :root body { width: 100%; margin: 0; min-height: 100dvh; border: 0; border-radius: 0; padding: 22px clamp(18px, 6vw, 28px); }
+  .pass-brand { margin-bottom: clamp(16px, 6vh, 52px); }
+  .pass-host { font-size: 11px; }
+  .pass-art { max-width: 290px; }
 }
 
 :root :is(p, #statusLine)[role="alert"]:not(:empty) {

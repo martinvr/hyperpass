@@ -27,22 +27,21 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 .account-choice #authIntro {margin:0 0 1.2rem}
 .account-choice summary {padding:.6rem 0}
 </style>
-<link rel="stylesheet" href="theme.css?v=a414ed8bd6e1">
-<script src="theme.js"></script></head><body>
-<header class="pass-brand">
-<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-<circle cx="8" cy="8" r="4"/><path d="M2 20v-1a6 6 0 0 1 10-4.47M19 14v7m0-3h2"/><circle cx="19" cy="11" r="3"/>
-</svg>Hyperpass</header>
-<h1 id="authHeadline">New <span>Hypersnap</span> account</h1>
-<p id="authIntro">This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.</p>
+<link rel="stylesheet" href="theme.css?v=fbd724315f20">
+<script src="theme.js?v=e6140351ff71"></script></head><body>
+<div id="passHeader"></div>
+<h1 id="authHeadline">Your <span>Hypersnap</span> account</h1>
+<p id="authIntro">Use your existing passkey to sign in. Creating an account gives you a new FID.</p>
 
 <p id="statusLine" role="status"></p>
 <button id="returnToApp" style="display:none"></button>
 <div id="stepStart">
 <p id="startTitle"><b>Step 1 of 4: your passkey</b> (one time)</p>
+<div id="passChoices">
 <div id="accountSwitch"></div>
 <button id="unlock">Continue with passkey</button>
-<button id="create" class="secondary">Create passkey + new account</button>
+<button id="create" class="secondary">Create a new account</button>
+</div>
 <p id="passkeyError" role="alert"></p>
 <button id="retryPrf" class="secondary" style="display:none">Retry this passkey</button>
 <div id="accountLookup" style="display:none">
@@ -54,11 +53,10 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">If passkeys are unavailable here, open the app in Safari or Chrome.</p>
 <button id="approvePair" style="display:none">Approve pairing for my other device</button>
-<details id="otherWays"><summary style="cursor:pointer;color:var(--hp-secondary,#aab4d8);margin:14px 0">Account recovery and switching</summary>
+<details id="otherWays"><summary>Account recovery and switching</summary>
 <button id="switchAccount" class="secondary">Use a different account</button>
 <div id="stranded" style="display:none;background:var(--hp-surface,#141a30);border:2px solid var(--hp-border,#2a3460);border-radius:var(--hp-radius,10px);padding:14px;margin:12px 0">
-<p><b>Passkey not found here?</b><br>Your account is not gone. In-app browsers (Discord, X) often cannot see passkeys that exist on this phone. Do not create a new account unless you want a second FID.</p>
-<p><b>Same phone?</b> Easiest: open the app in Safari or Chrome, where your passkey works, and connect there.</p>
+<p><b>Can’t find your passkey?</b> Open the app in Safari or Chrome and choose your passkey provider. Creating another account gives you a different FID.</p>
 <button id="copyAppLink" class="secondary">Copy app link to open in browser</button>
 <button id="bringAccount">Bring my account from another device</button>
 <button id="copyPairLink" class="secondary" style="display:none">Copy pairing link</button>
@@ -68,18 +66,28 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 
 </div>
 
-<input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
+<div class="pass-method">
+<label for="code">Hyperpass recovery code</label>
+<p>Use the code from account setup. Your Private 2.1 inbox code only restores chats.</p>
+<input id="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover" class="secondary">Unlock with recovery code</button>
-<input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password">
+</div>
+<details class="pass-method"><summary>Use a passphrase</summary>
+<label for="passphrase">Account passphrase</label>
+<input id="passphrase" type="password" placeholder="Enter your saved passphrase" autocomplete="current-password">
 <button id="passUnlock" class="secondary">Unlock with passphrase</button>
-<input id="importJson" placeholder="Paste existing bundle JSON to import">
-<button id="import" class="secondary">Import bundle</button>
+</details>
+<details class="pass-method"><summary>Import an encrypted backup</summary>
+<label for="importJson">Hyperpass backup</label>
+<input id="importJson" autocomplete="off" placeholder="Paste your backup JSON">
+<button id="import" class="secondary">Import backup</button>
+</details>
 </details>
 </div>
 <button id="cancelLogin" class="secondary" style="display:none">Cancel sign-in</button>
 <div id="stepRegister" style="display:none">
 <p><b>Step 2 of 4: register</b> (one time)<br>
-Mines a small proof of work and mints your FID. About a minute.</p>
+Register your account to get your Farcaster ID. This can take about a minute.</p>
 <p id="registrationStatus" role="status"></p>
 <button id="register" disabled>Register my new FID</button>
 </div>
@@ -157,8 +165,7 @@ The passphrase is never sent to the server.</p>
 <input id="newPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password">
 <button id="setPassphrase">Seal with passphrase</button>
 <p id="passNote"></p></div>
-<div id="recovery"><p>Save this recovery code. It is the only other way
-into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
+<div id="recovery"><p>Save this Hyperpass recovery code somewhere safe. If your passkey stops working, you’ll need it to unlock your account.</p><b id="codeOut"></b></div>
 <div id="confirmBox" style="display:none">
 <p id="confirmText" style="white-space:pre-wrap"></p>
 <div id="confirmScopes"></div>
@@ -167,7 +174,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <button id="confirmSignOut" class="secondary" style="display:none">Sign out of Hyperpass</button>
 <button id="confirmNo" class="secondary">Cancel</button>
 </div>
-<details id="diagnostics"><summary style="cursor:pointer;color:var(--hp-secondary,#aab4d8);margin:14px 0">Details log</summary>
+<details id="diagnostics"><summary>Technical details</summary>
 <div id="log"></div></details>
 
 <script src="qrcode.min.js"></script>
@@ -238,6 +245,7 @@ let choosingDifferentAccount = false;
 let recoveryCredentialId;
 function clearPasskeyChoice() {
   recoveryCredentialId = undefined;
+  $("passChoices").hidden = false;
   $("accountLookup").style.display = "none";
   $("accountResult").textContent = "";
   $("checkAccount").disabled = false;
@@ -505,7 +513,7 @@ function askScopeConsent(app, scopes, labels) {
           " Revoke anytime in Settings."
         : "");
     if (sdkReq.login && loginBrand()) {
-      $("authIntro").textContent = "Choose which account to use.";
+      $("authIntro").textContent = "Review account access before continuing.";
       $("statusLine").textContent = "FID " + session.fid;
       $("confirmText").textContent = scopes.length
         ? "Choose what " + loginBrand() + " can do without asking again. Only posting is required. Revoke access in Settings."
@@ -923,9 +931,9 @@ function showStep() {
     $(id).style.display = id === stage ? "block" : "none";
   const hasBundle = !!load();
   $("unlock").style.display = "block";
-  $("create").className = hasBundle ? "secondary" : "";
   $("create").style.display = sdkReq && sdkStage !== "account-options" ? "none" : "";
   $("otherWays").style.display = sdkReq && sdkStage !== "account-options" ? "none" : "";
+  document.body.classList.toggle("pass-entry", !session && !sdkReq);
   $("startTitle").innerHTML = sdkReq
     ? (sdkStage === "passkey" ? "<b>Authorize this device and browser</b>" : "<b>Confirm it's you</b>")
     : hasBundle ? "<b>Welcome back</b>" : "<b>Step 1 of 4: your passkey</b> (one time)";
@@ -954,27 +962,24 @@ function showStep() {
     $("authIntro").textContent = session && session.fid
       ? "FID " + session.fid : "Unlock to manage your account.";
   } else {
-    $("authHeadline").innerHTML = hasBundle
-      ? "Your <span>Hypersnap</span> account" : "New <span>Hypersnap</span> account";
+    $("authHeadline").innerHTML = "Your <span>Hypersnap</span> account";
     $("authIntro").textContent = hasBundle
       ? (session ? "Signed in. Return and cast, or open Settings." : "Welcome back. Unlock to continue.")
-      : "This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.";
+      : "Use your existing passkey to sign in. Creating an account gives you a new FID.";
   }
-  $("startHint").textContent = hasBundle ? ""
-    : "Already have an account? Continue with passkey finds it on this device, even in incognito. New here? Create one below.";
+  $("startHint").textContent = "";
   const choosingAccount = sdkReq?.type === "identity.read" && !session && sdkStage === "account-options";
   document.body.classList.toggle("account-choice", choosingAccount);
   $("cancelLogin").style.display = choosingAccount && sdkReq.login && loginBrand() ? "block" : "none";
   if (choosingAccount) {
     $("authHeadline").textContent = loginBrand() || "Your account";
     $("authIntro").textContent = choosingDifferentAccount
-      ? "Pick a saved account or choose another passkey."
-      : "Sign in with your passkey or create a new account.";
+      ? "Select a saved account or use another passkey."
+      : "Choose the passkey you saved for your Hypersnap account.";
     if (loginBrand() && sdkReq.login) $("authHeadline").textContent = "Sign in to " + loginBrand();
     $("startHint").textContent = "";
     $("unlock").textContent = choosingDifferentAccount ? "Choose another passkey" : "Sign in with passkey";
-    $("create").textContent = "Create new account";
-    $("create").className = "secondary";
+    $("create").textContent = "Create a new account";
     $("unlock").className = "";
   }
   renderAccountSwitch();
@@ -1274,7 +1279,7 @@ $("checkAccount").onclick = async () => {
     if (selected !== recoveryCredentialId) return;
     const fid = Number(rec.fid);
     result.textContent = Number.isSafeInteger(fid) && fid > 0
-      ? "This passkey matches the encrypted backup for FID " + fid + ". The account is still locked."
+      ? "This passkey matches FID " + fid + ". The account is still locked."
       : "This passkey matches an encrypted backup with no recorded FID. It is still locked.";
   } catch (error) {
     if (selected !== recoveryCredentialId) return;
@@ -1302,12 +1307,13 @@ async function unlockWithPasskey(onlyCredentialId, mode = "standard") {
     if (!prf) {
       if (sdkReq) sdkStage = "account-options";
       showStep();
+      $("passChoices").hidden = true;
       $("accountLookup").style.display = "block";
       const retry = mode === "standard";
       $("retryPrf").style.display = retry ? "block" : "none";
       $("passkeyError").textContent = retry
-        ? "Passkey selected, but the browser didn’t return its unlock secret (PRF). Retry this passkey and choose the same provider."
-        : "Still no unlock secret (PRF). Try an updated passkey provider or another device with the same passkey. Account recovery uses your Hyperpass code, not a Private 2.1 code.";
+        ? "Your passkey was found, but its unlock secret (PRF) was missing. Retry with the same provider."
+        : "The unlock secret (PRF) is still missing. Check which account this passkey belongs to, then try it on another device.";
       return false;
     }
     const rec = await accountBundle(credentialId);
@@ -1334,11 +1340,11 @@ async function unlockWithPasskey(onlyCredentialId, mode = "standard") {
     return true;
   } catch (e) {
     $("createStatus").textContent = "";
-    log("passkey cancelled or failed. Create a new account, use a recovery code, or try again.");
+    log("Passkey sign-in did not finish.");
     if (sdkReq) sdkStage = "account-options";
     showPanel("stepStart"); showStep();
     $("passkeyError").textContent =
-      "Couldn’t sign in. Try your account passkey again or open account recovery below.";
+      "Sign-in didn’t finish. Try your passkey again or open account recovery.";
     $("stranded").style.display = "block";
     if (sdkReq && sdkReq.app) $("copyAppLink").textContent =
       "Copy " + sdkReq.app + " link to open in browser";
