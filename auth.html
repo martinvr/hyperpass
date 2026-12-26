@@ -185,7 +185,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js?rooms=2.1"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0934";
+const APP_VERSION = "v2026.12.26-01";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1121,7 +1121,7 @@ async function prfOutput(credentialId, mode = "standard") {
   // relying on the provider to evaluate a discoverable credential's PRF.
   const input = { first: PRF_SALT };
   const prf = mode === "targeted"
-    ? { evalByCredential: { [credentialId]: input } }
+    ? { eval: input, evalByCredential: { [credentialId]: input } }
     : { eval: input };
   const opts = { publicKey: {
     challenge: A.rand(32), rpId: location.hostname,
@@ -1401,10 +1401,11 @@ async function unlockWithPasskey(onlyCredentialId, mode = "standard") {
       $("passChoices").hidden = true;
       $("accountLookup").style.display = "block";
       const retry = mode === "standard";
+      $("otherWays").open = !retry;
       $("retryPrf").style.display = retry ? "block" : "none";
       $("passkeyError").textContent = retry
-        ? "Your passkey was found, but its unlock secret (PRF) was missing. Retry with the same provider."
-        : "The unlock secret (PRF) is still missing. Check which account this passkey belongs to, then try it on another device.";
+        ? "Your passkey was found. This browser and provider didn’t return the extra secret (PRF) needed to unlock your account. Retry once with the same passkey."
+        : "Your account is still locked. This device didn’t return the unlock secret (PRF). Use the same passkey on a working device or enter your Hyperpass recovery code below. If you lost the code, you can replace it in Security on your signed-in device. That retires the old code.";
       return false;
     }
     const rec = await accountBundle(credentialId);

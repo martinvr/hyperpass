@@ -412,6 +412,7 @@ test('retries missing PRF only on request with the same credential, host, verifi
   assert.notDeepEqual(first.challenge, retry.challenge);
   assert.equal(retry.allowCredentials.length, 1);
   assert.deepEqual(retry.allowCredentials[0].id, s.rawId);
+  assert.deepEqual(retry.extensions.prf.eval.first, first.extensions.prf.eval.first);
   assert.deepEqual(retry.extensions.prf.evalByCredential[s.rec.credentialId].first, first.extensions.prf.eval.first);
   assert.equal(s.session, 'synthetic account');
 });
@@ -421,6 +422,7 @@ test('missing PRF twice stops without a session or automatic retry', async () =>
   await s.$('unlock').onclick();
   await s.$('retryPrf').onclick();
   assert.equal(s.requests.length, 2);
+  assert.equal(s.$('otherWays').open, true);
   assert.equal(s.$('retryPrf').style.display, 'none');
   assert.equal(s.session, undefined);
   assert.equal(s.local, undefined);
