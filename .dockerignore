@@ -1,0 +1,8 @@
+.git
+.env*
+bundles.json
+xverify.json
+__pycache__
+*.log
+*.test.js
+test.js

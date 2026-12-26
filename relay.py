@@ -90,7 +90,30 @@ def ed25519_verify(pub, msg, sig):
     except Exception:
         return False
 
+PUBLIC_FILES = frozenset("""
+    index.html auth.html wallet.html sdk-demo.html
+    auth-crypto.js bip39.js hyperpass.js hypersnap.js qrcode.min.js rooms.js
+    theme.css theme.js wallet.js logo-inverse.svg logo.jpg logo.svg og.png player.png
+    examples/croptop-comments.js examples/croptop-footer.html
+""".split())
+
+
 class Handler(SimpleHTTPRequestHandler):
+    def send_head(self):
+        # Both GET and HEAD use this path. Never expose the working directory.
+        path = self.path.partition("?")[0]
+        if path == "/":
+            path = "/index.html"
+        if not path.startswith("/") or path[1:] not in PUBLIC_FILES:
+            self.send_error(404)
+            return None
+        self.path = path
+        return super().send_head()
+
+    def log_request(self, code="-", size="-"):
+        # Bundle and pairing URLs contain identifiers.
+        self.log_message("%s %s", self.command, code)
+
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
